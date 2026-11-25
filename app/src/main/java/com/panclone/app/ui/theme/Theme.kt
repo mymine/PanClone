@@ -1,58 +1,112 @@
 package com.panclone.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
 import com.panclone.app.data.model.ThemeMode
-import com.panclone.app.data.model.UiStyle
-import io.github.suqi8.coui.kmp.theme.COUITheme
-import io.github.suqi8.coui.kmp.theme.darkColorScheme as couiDark
-import io.github.suqi8.coui.kmp.theme.lightColorScheme as couiLight
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDark
-import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLight
 
 /**
- * 主题无关的语义色，供业务 UI 使用。
- * 这样同一套界面代码在 MIUI 风格与 ColorOS 风格下都能取到合适颜色。
+ * iOS 26 风格设计系统。
+ *
+ * 取色参照 iOS 系统：分组背景（groupedBackground）、卡片（secondaryGroupedBackground）、
+ * 系统蓝（systemBlue）、分隔线（separator）。深浅两套，跟随系统或手动切换。
  */
 data class AppColors(
-    val accent: Color,
-    val accentText: Color,
+    /** 页面底色：iOS 分组背景 */
     val pageBackground: Color,
+    /** 卡片 / 列表单元底色 */
     val cardBackground: Color,
+    /** 卡片内嵌的次级底色 */
+    val cardSecondary: Color,
+    /** 顶栏 / 底栏这类浮层底色（半透明，配模糊） */
+    val barBackground: Color,
     val textPrimary: Color,
     val textSecondary: Color,
-    val divider: Color,
+    val textTertiary: Color,
+    val separator: Color,
+    val accent: Color,
+    val onAccent: Color,
     val danger: Color,
+    val success: Color,
+    val warning: Color,
+    /** 按压态叠加色 */
     val press: Color,
     val isDark: Boolean,
 )
 
 val LocalAppColors = staticCompositionLocalOf {
     AppColors(
-        accent = Color(0xFF0080FF),
-        accentText = Color.White,
         pageBackground = Color(0xFFF2F2F7),
-        cardBackground = Color.White,
-        textPrimary = Color(0xFF1A1A1A),
+        cardBackground = Color(0xFFFFFFFF),
+        cardSecondary = Color(0xFFF2F2F7),
+        barBackground = Color(0xE6F9F9F9),
+        textPrimary = Color(0xFF000000),
         textSecondary = Color(0xFF8A8A8E),
-        divider = Color(0x14000000),
-        danger = Color(0xFFDB382C),
-        press = Color(0x1F000000),
+        textTertiary = Color(0xFFC7C7CC),
+        separator = Color(0x4D3C3C43),
+        accent = Color(0xFF007AFF),
+        onAccent = Color.White,
+        danger = Color(0xFFFF3B30),
+        success = Color(0xFF34C759),
+        warning = Color(0xFFFF9500),
+        press = Color(0x14000000),
         isDark = false,
     )
 }
 
-/** 大标题用文字样式，两套风格下各自取 */
-val LocalTitleStyle = staticCompositionLocalOf { TextStyle.Default }
+private val LightColors = AppColors(
+    pageBackground = Color(0xFFF2F2F7),
+    cardBackground = Color(0xFFFFFFFF),
+    cardSecondary = Color(0xFFF2F2F7),
+    barBackground = Color(0xF2F9F9F9),
+    textPrimary = Color(0xFF000000),
+    textSecondary = Color(0xFF8A8A8E),
+    textTertiary = Color(0xFFC7C7CC),
+    separator = Color(0x4D3C3C43),
+    accent = Color(0xFF007AFF),
+    onAccent = Color.White,
+    danger = Color(0xFFFF3B30),
+    success = Color(0xFF34C759),
+    warning = Color(0xFFFF9500),
+    press = Color(0x14000000),
+    isDark = false,
+)
+
+private val DarkColors = AppColors(
+    pageBackground = Color(0xFF000000),
+    cardBackground = Color(0xFF1C1C1E),
+    cardSecondary = Color(0xFF2C2C2E),
+    barBackground = Color(0xF21C1C1E),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0xFF8E8E93),
+    textTertiary = Color(0xFF48484A),
+    separator = Color(0x4D545458),
+    accent = Color(0xFF0A84FF),
+    onAccent = Color.White,
+    danger = Color(0xFFFF453A),
+    success = Color(0xFF30D158),
+    warning = Color(0xFFFF9F0A),
+    press = Color(0x1FFFFFFF),
+    isDark = true,
+)
+
+/** iOS 圆角规格 */
+object Radius {
+    val card = 14.dp
+    val dialog = 26.dp
+    val sheet = 34.dp
+    val chip = 10.dp
+    val bar = 30.dp
+}
 
 @Composable
 fun AppTheme(
-    uiStyle: UiStyle,
     themeMode: ThemeMode,
     content: @Composable () -> Unit,
 ) {
@@ -61,84 +115,25 @@ fun AppTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
+    val colors = if (dark) DarkColors else LightColors
 
-    when (uiStyle) {
-        UiStyle.MIUI -> {
-            val colors = if (dark) miuixDark() else miuixLight()
-            MiuixTheme(colors = colors) {
-                CompositionLocalProvider(
-                    LocalAppColors provides miuixAppColors(dark),
-                    LocalTitleStyle provides MiuixTheme.textStyles.headline1,
-                    content = content,
-                )
-            }
-        }
+    val m3 = if (dark) darkColorScheme(
+        primary = colors.accent,
+        onPrimary = colors.onAccent,
+        surface = colors.cardBackground,
+        background = colors.pageBackground,
+        onSurface = colors.textPrimary,
+        error = colors.danger,
+    ) else lightColorScheme(
+        primary = colors.accent,
+        onPrimary = colors.onAccent,
+        surface = colors.cardBackground,
+        background = colors.pageBackground,
+        onSurface = colors.textPrimary,
+        error = colors.danger,
+    )
 
-        UiStyle.COLOROS -> {
-            val colors = if (dark) couiDark() else couiLight()
-            COUITheme(colors = colors) {
-                CompositionLocalProvider(
-                    LocalAppColors provides couiAppColors(dark),
-                    LocalTitleStyle provides COUITheme.textStyles.headlineL,
-                    content = content,
-                )
-            }
-        }
+    MaterialTheme(colorScheme = m3) {
+        CompositionLocalProvider(LocalAppColors provides colors, content = content)
     }
-}
-
-private fun miuixAppColors(dark: Boolean) = if (dark) {
-    AppColors(
-        accent = Color(0xFF3B82F6),
-        accentText = Color.White,
-        pageBackground = Color(0xFF000000),
-        cardBackground = Color(0xFF1C1C1E),
-        textPrimary = Color(0xFFEDEDED),
-        textSecondary = Color(0xFF8E8E93),
-        divider = Color(0x1FFFFFFF),
-        danger = Color(0xFFFF453A),
-        press = Color(0x33FFFFFF),
-        isDark = true,
-    )
-} else {
-    AppColors(
-        accent = Color(0xFF3482FF),
-        accentText = Color.White,
-        pageBackground = Color(0xFFF7F7F7),
-        cardBackground = Color(0xFFFFFFFF),
-        textPrimary = Color(0xFF101010),
-        textSecondary = Color(0xFF8C8C8C),
-        divider = Color(0x14000000),
-        danger = Color(0xFFE4353A),
-        press = Color(0x1F000000),
-        isDark = false,
-    )
-}
-
-private fun couiAppColors(dark: Boolean) = if (dark) {
-    AppColors(
-        accent = Color(0xFF3D9BFF),
-        accentText = Color.White,
-        pageBackground = Color(0xFF000000),
-        cardBackground = Color(0xFF1C1C1C),
-        textPrimary = Color(0xFFF2F2F2),
-        textSecondary = Color(0xFF8A8A8A),
-        divider = Color(0x1FFFFFFF),
-        danger = Color(0xFFE0473C),
-        press = Color(0x33FFFFFF),
-        isDark = true,
-    )
-} else {
-    AppColors(
-        accent = Color(0xFF0080FF),
-        accentText = Color.White,
-        pageBackground = Color(0xFFF2F2F2),
-        cardBackground = Color(0xFFFFFFFF),
-        textPrimary = Color(0xFF101010),
-        textSecondary = Color(0xFF8A8A8A),
-        divider = Color(0x0F000000),
-        danger = Color(0xFFDB382C),
-        press = Color(0x1F000000),
-        isDark = false,
-    )
 }

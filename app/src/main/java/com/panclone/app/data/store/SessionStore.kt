@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.panclone.app.data.model.ThemeMode
-import com.panclone.app.data.model.UiStyle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,11 +55,6 @@ class SessionStore(context: Context) {
     var uk: Long
         get() = prefs.getLong("uk", 0L)
         set(v) = prefs.edit().putLong("uk", v).apply()
-
-    var uiStyle: UiStyle
-        get() = runCatching { UiStyle.valueOf(prefs.getString("ui_style", "MIUI")!!) }
-            .getOrDefault(UiStyle.MIUI)
-        set(v) = prefs.edit().putString("ui_style", v.name).apply()
 
     var themeMode: ThemeMode
         get() = runCatching { ThemeMode.valueOf(prefs.getString("theme_mode", "SYSTEM")!!) }

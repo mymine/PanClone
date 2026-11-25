@@ -103,8 +103,5 @@ data class TransferTask(
     val progress: Float get() = if (size <= 0) 0f else (done.toFloat() / size).coerceIn(0f, 1f)
 }
 
-/** 主题风格 */
-enum class UiStyle { MIUI, COLOROS }
-
 /** 深浅色模式 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }

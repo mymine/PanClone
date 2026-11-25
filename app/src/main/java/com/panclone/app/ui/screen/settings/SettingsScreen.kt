@@ -3,7 +3,10 @@ package com.panclone.app.ui.screen.settings
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,11 +20,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,22 +35,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.panclone.app.App
 import com.panclone.app.data.model.ThemeMode
-import com.panclone.app.data.model.UiStyle
+import com.panclone.app.ui.ios.Ios26ActionSheet
+import com.panclone.app.ui.ios.Ios26Action
 import com.panclone.app.ui.theme.LocalAppColors
+import com.panclone.app.ui.theme.Radius
 import com.panclone.app.util.formatSize
-import androidx.lifecycle.viewmodel.compose.viewModel
 
 @Composable
 fun SettingsScreen(
     onLogout: () -> Unit,
-    onStyleChange: (UiStyle) -> Unit = {},
-    onThemeModeChange: (ThemeMode) -> Unit = {},
+    onThemeModeChange: (ThemeMode) -> Unit,
     vm: SettingsViewModel = viewModel(),
 ) {
     val colors = LocalAppColors.current
@@ -55,19 +62,21 @@ fun SettingsScreen(
     val quota by vm.quota.collectAsState()
     val session = App.instance.session
 
-    var uiStyle by remember { mutableStateOf(session.uiStyle) }
     var themeMode by remember { mutableStateOf(session.themeMode) }
     var threads by remember { mutableIntStateOf(session.downloadThreads) }
+    var showThemeSheet by remember { mutableStateOf(false) }
+    var showLogoutSheet by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp),
     ) {
+        // 大标题（iOS 风格）
         Text(
             "我的",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 34.sp,
+            fontWeight = FontWeight.Bold,
             color = colors.textPrimary,
-            modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 12.dp),
+            modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 12.dp),
         )
 
         // 账号卡片
@@ -75,158 +84,205 @@ fun SettingsScreen(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(Radius.card))
                 .background(colors.cardBackground)
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (session.avatarUrl.isNotBlank()) {
+            if (session.avatarUrl.isNotBlank() && session.avatarUrl != "https:") {
                 AsyncImage(
                     model = session.avatarUrl,
                     contentDescription = null,
-                    modifier = Modifier.size(52.dp).clip(CircleShape),
+                    modifier = Modifier.size(60.dp).clip(CircleShape),
                 )
+            } else {
+                Box(
+                    Modifier.size(60.dp).clip(CircleShape).background(colors.accent.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("网", fontSize = 24.sp, color = colors.accent, fontWeight = FontWeight.SemiBold)
+                }
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    session.userName.ifBlank { "未登录" },
+                    session.userName.ifBlank { "已登录" },
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary,
-                    style = MaterialTheme.typography.titleMedium,
                 )
+                Spacer(Modifier.height(3.dp))
                 Text(
-                    if (quota.total > 0) {
-                        "已用 ${formatSize(quota.used)} / 共 ${formatSize(quota.total)}"
-                    } else "空间信息获取中…",
+                    if (quota.total > 0) "已用 ${formatSize(quota.used)} / ${formatSize(quota.total)}"
+                    else "空间信息获取中…",
+                    fontSize = 13.sp,
                     color = colors.textSecondary,
-                    style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
 
-        // 界面风格
-        SectionCard("界面风格") {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                StyleChip("MIUI 风格", uiStyle == UiStyle.MIUI) {
-                    uiStyle = UiStyle.MIUI; onStyleChange(UiStyle.MIUI)
-                }
-                StyleChip("ColorOS 风格", uiStyle == UiStyle.COLOROS) {
-                    uiStyle = UiStyle.COLOROS; onStyleChange(UiStyle.COLOROS)
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ThemeMode.entries.forEach { m ->
-                    StyleChip(
-                        when (m) {
-                            ThemeMode.SYSTEM -> "跟随系统"
-                            ThemeMode.LIGHT -> "浅色"
-                            ThemeMode.DARK -> "深色"
-                        },
-                        themeMode == m,
-                    ) {
-                        themeMode = m; onThemeModeChange(m)
-                    }
-                }
+        // 外观
+        GroupTitle("外观")
+        GroupCard {
+            SettingRow(
+                title = "外观模式",
+                value = when (themeMode) {
+                    ThemeMode.SYSTEM -> "跟随系统"
+                    ThemeMode.LIGHT -> "浅色"
+                    ThemeMode.DARK -> "深色"
+                },
+                showChevron = true,
+            ) { showThemeSheet = true }
+        }
+
+        Spacer(Modifier.height(24.dp))
+
+        // 下载
+        GroupTitle("下载")
+        GroupCard {
+            SettingRow("下载线程", "$threads 线程", showChevron = false) {}
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Slider(
+                    value = threads.toFloat(),
+                    onValueChange = { threads = it.toInt().coerceIn(1, 8) },
+                    onValueChangeFinished = { session.downloadThreads = threads },
+                    valueRange = 1f..8f,
+                    steps = 6,
+                )
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(24.dp))
 
-        // 下载设置
-        SectionCard("下载") {
-            SettingRow("下载线程数", if (threads <= 1) "1（单线程）" else "$threads 线程") {}
-            Slider(
-                value = threads.toFloat(),
-                onValueChange = { threads = it.toInt().coerceIn(1, 8) },
-                onValueChangeFinished = { session.downloadThreads = threads },
-                valueRange = 1f..8f,
-                steps = 6,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            SettingRow("下载目录", session.downloadDir.ifBlank { "默认（应用外部目录）" }) {
-                Toast.makeText(ctx, "当前使用应用专属下载目录", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-
-        SectionCard("其他") {
-            SettingRow("清除缓存", "") {
+        // 其他
+        GroupTitle("其他")
+        GroupCard {
+            SettingRow("清除缓存", "", showChevron = false) {
                 ctx.cacheDir.deleteRecursively()
                 Toast.makeText(ctx, "已清除缓存", Toast.LENGTH_SHORT).show()
             }
-            SettingRow("开源许可", "Miuix · COUI · Backdrop · Media3") {
-                Toast.makeText(ctx, "见项目仓库 NOTICE", Toast.LENGTH_SHORT).show()
-            }
-            SettingRow("下载链路自检", "点一下测首文件能否下载") {
-                vm.probeDownload { msg ->
-                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
-                }
-            }
-            SettingRow("版本", "1.0.0") {}
+            Hairline()
+            SettingRow("版本", "1.0.0", showChevron = false) {}
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(28.dp))
 
-        TextButton(
-            onClick = { session.logout(); onLogout() },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        ) { Text("退出登录", color = colors.danger) }
+        // 退出登录
+        Text(
+            "退出登录",
+            color = colors.danger,
+            fontSize = 17.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(Radius.card))
+                .background(colors.cardBackground)
+                .clickable { showLogoutSheet = true }
+                .padding(vertical = 15.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
+
+    if (showThemeSheet) {
+        Ios26ActionSheet(
+            title = "外观模式",
+            actions = listOf(
+                Ios26Action("跟随系统") {
+                    themeMode = ThemeMode.SYSTEM; onThemeModeChange(ThemeMode.SYSTEM); showThemeSheet = false
+                },
+                Ios26Action("浅色") {
+                    themeMode = ThemeMode.LIGHT; onThemeModeChange(ThemeMode.LIGHT); showThemeSheet = false
+                },
+                Ios26Action("深色") {
+                    themeMode = ThemeMode.DARK; onThemeModeChange(ThemeMode.DARK); showThemeSheet = false
+                },
+            ),
+            onDismiss = { showThemeSheet = false },
+        )
+    }
+
+    if (showLogoutSheet) {
+        Ios26ActionSheet(
+            actions = listOf(
+                Ios26Action("退出登录", destructive = true) {
+                    showLogoutSheet = false
+                    session.logout()
+                    onLogout()
+                },
+            ),
+            onDismiss = { showLogoutSheet = false },
+        )
     }
 }
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    val colors = LocalAppColors.current
+private fun GroupTitle(text: String) {
+    Text(
+        text.uppercase(),
+        fontSize = 13.sp,
+        color = LocalAppColors.current.textSecondary,
+        modifier = Modifier.padding(start = 32.dp, bottom = 7.dp),
+    )
+}
+
+@Composable
+private fun GroupCard(content: @Composable () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.cardBackground),
-    ) {
-        Text(
-            title,
-            color = colors.textSecondary,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(start = 16.dp, top = 14.dp),
-        )
-        content()
-        Spacer(Modifier.height(10.dp))
-    }
+            .clip(RoundedCornerShape(Radius.card))
+            .background(LocalAppColors.current.cardBackground),
+    ) { content() }
 }
 
 @Composable
-private fun SettingRow(title: String, value: String, onClick: () -> Unit) {
+private fun Hairline() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp)
+            .height(0.5.dp)
+            .background(LocalAppColors.current.separator),
+    )
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    value: String,
+    showChevron: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = LocalAppColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            .background(if (pressed) colors.press else Color.Transparent)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, color = colors.textPrimary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(value, color = colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+        Text(title, fontSize = 17.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
+        if (value.isNotBlank()) {
+            Text(value, fontSize = 17.sp, color = colors.textSecondary)
+        }
+        if (showChevron) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = colors.textTertiary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
-}
-
-@Composable
-private fun StyleChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = LocalAppColors.current
-    Text(
-        label,
-        color = if (selected) colors.accentText else colors.textPrimary,
-        style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.accent else colors.press)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
 }

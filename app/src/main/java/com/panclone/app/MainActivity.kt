@@ -24,14 +24,10 @@ class MainActivity : ComponentActivity() {
         val session = (application as App).session
 
         setContent {
-            var uiStyle by remember { mutableStateOf(session.uiStyle) }
             var themeMode by remember { mutableStateOf(session.themeMode) }
-
-            AppTheme(uiStyle = uiStyle, themeMode = themeMode) {
+            AppTheme(themeMode = themeMode) {
                 AppRoot(
-                    uiStyle = uiStyle,
                     themeMode = themeMode,
-                    onStyleChange = { session.uiStyle = it; uiStyle = it },
                     onThemeModeChange = { session.themeMode = it; themeMode = it },
                 )
             }

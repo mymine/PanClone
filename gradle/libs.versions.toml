@@ -11,10 +11,9 @@ okhttp = "5.5.1"
 serialization = "1.13.0"
 coil = "3.6.3"
 securityCrypto = "1.1.0"
-miuix = "0.9.4"
-coui = "2.1.0"
 backdrop = "2.0.1"
 shapes = "1.2.1"
+haze = "2.1.0"
 coroutines = "1.10.2"
 
 [libraries]
@@ -41,9 +40,11 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 
-ui-miuix = { module = "top.yukonga.miuix.kmp:miuix-ui", version.ref = "miuix" }
-ui-coui = { module = "io.github.suqi8.coui.kmp:coui-ui", version.ref = "coui" }
 ui-backdrop = { module = "io.github.kyant0:backdrop", version.ref = "backdrop" }
+haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
+haze-blur = { module = "dev.chrisbanes.haze:haze-blur", version.ref = "haze" }
+haze-blur-materials = { module = "dev.chrisbanes.haze:haze-blur-materials", version.ref = "haze" }
+haze-glass = { module = "dev.chrisbanes.haze:haze-glass", version.ref = "haze" }
 ui-shapes = { module = "io.github.kyant0:shapes", version.ref = "shapes" }
 
 [plugins]

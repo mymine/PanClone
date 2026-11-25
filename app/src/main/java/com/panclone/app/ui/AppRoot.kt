@@ -23,8 +23,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.panclone.app.App
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
-import com.panclone.app.data.model.UiStyle
-import com.panclone.app.ui.components.LiquidGlassBottomBar
+import com.panclone.app.ui.components.LiquidGlassTabBar
 import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
 import com.panclone.app.ui.screen.login.LoginScreen
@@ -48,9 +47,7 @@ private val navItems = listOf(
 
 @Composable
 fun AppRoot(
-    uiStyle: UiStyle,
     themeMode: ThemeMode,
-    onStyleChange: (UiStyle) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
 ) {
     val session = App.instance.session
@@ -68,7 +65,7 @@ fun AppRoot(
 
         Screen.MAIN -> {
             val stateHolder = rememberSaveableStateHolder()
-            // 页面内容绘制到这一层，底栏对它做实时模糊 —— 玻璃效果的关键
+            // 页面内容绘制到这一层，底栏对它做实时模糊（液态玻璃的关键）
             val pageBackdrop = rememberLayerBackdrop()
 
             Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
@@ -87,14 +84,13 @@ fun AppRoot(
                             2 -> ShareScreen()
                             else -> SettingsScreen(
                                 onLogout = { screen = Screen.LOGIN },
-                                onStyleChange = onStyleChange,
                                 onThemeModeChange = onThemeModeChange,
                             )
                         }
                     }
                 }
 
-                LiquidGlassBottomBar(
+                LiquidGlassTabBar(
                     items = navItems,
                     selectedIndex = tab,
                     backdrop = pageBackdrop,
