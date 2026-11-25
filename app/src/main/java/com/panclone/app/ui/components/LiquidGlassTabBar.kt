@@ -84,7 +84,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
-data class NavItem(val label: String, val icon: ImageVector)
+data class NavItem(
+    val label: String,
+    val icon: ImageVector? = null,
+    @androidx.annotation.DrawableRes val iconRes: Int? = null,
+)
 
 /**
  * 基于官方同源 Compose 液态玻璃库（com.kyant.backdrop，Kyant0/QWEA0）实现的底栏。
@@ -381,12 +385,21 @@ private fun RowScope.LiquidTabItem(
                 .height(23.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = item.icon,
-                contentDescription = item.label,
-                tint = tint,
-                modifier = Modifier.fillMaxSize(),
-            )
+            val mod = Modifier.fillMaxSize()
+            when {
+                item.iconRes != null -> Icon(
+                    painter = androidx.compose.ui.res.painterResource(item.iconRes),
+                    contentDescription = item.label,
+                    tint = tint,
+                    modifier = mod,
+                )
+                item.icon != null -> Icon(
+                    imageVector = item.icon,
+                    contentDescription = item.label,
+                    tint = tint,
+                    modifier = mod,
+                )
+            }
             if (badge > 0) {
                 BadgeDot(
                     count = badge,

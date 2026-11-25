@@ -60,9 +60,11 @@ class PanApi(private val cookieProvider: () -> String) {
                 .header("Referer", "$BASE/disk/home")
                 .get()
                 .build()
-            client.newCall(req).execute().use { resp ->
-                resp.body?.string().orEmpty()
-            }
+            runCatching {
+                client.newCall(req).execute().use { resp ->
+                    resp.body?.string().orEmpty()
+                }
+            }.getOrDefault("")
         }
 
     private suspend fun post(url: String, params: Map<String, String>): String =
@@ -77,9 +79,11 @@ class PanApi(private val cookieProvider: () -> String) {
                 .header("Referer", "$BASE/disk/home")
                 .post(body)
                 .build()
-            client.newCall(req).execute().use { resp ->
-                resp.body?.string().orEmpty()
-            }
+            runCatching {
+                client.newCall(req).execute().use { resp ->
+                    resp.body?.string().orEmpty()
+                }
+            }.getOrDefault("")
         }
 
     private inline fun <reified T> parse(text: String): T? =

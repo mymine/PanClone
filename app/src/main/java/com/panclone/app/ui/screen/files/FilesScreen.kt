@@ -1,12 +1,13 @@
 package com.panclone.app.ui.screen.files
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -19,24 +20,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material.icons.outlined.AudioFile
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -54,11 +48,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.panclone.app.R
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.ui.ios.Ios26Action
 import com.panclone.app.ui.ios.Ios26ActionSheet
@@ -69,8 +65,8 @@ import com.panclone.app.util.formatSize
 import com.panclone.app.util.formatTime
 
 /**
- * 文件页：iOS「文件」App 风格。
- * 大标题 + 搜索 + 分组卡片列表 + 长按多选；点击行右侧箭头进入。
+ * 文件页。文件夹和文件在同一列表，文件夹在前，不分组。
+ * 返回键逐级回上级目录，到根目录才交给系统。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -98,29 +94,46 @@ fun FilesScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        // ---- 大标题栏 ----
+    // 逐级返回：多选 → 取消选择；非根目录 → 上级；根目录 → 交还系统
+    BackHandler(enabled = state.selecting || state.path != "/") {
+        when {
+            state.selecting -> vm.cancelSelect()
+            state.path != "/" -> vm.goUp()
+        }
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        // ---- 标题栏（在状态栏下方）----
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 if (state.selecting) {
                     Text(
                         "已选择 ${state.selected.size} 项",
-                        fontSize = 30.sp,
+                        fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.accent,
                     )
                 } else {
                     Text(
                         if (state.path == "/") "我的网盘" else breadcrumbTitle(state.path),
-                        fontSize = 30.sp,
+                        fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (state.path != "/") {
+                        Text(
+                            state.path,
+                            fontSize = 12.sp,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             if (state.selecting) {
@@ -133,9 +146,9 @@ fun FilesScreen(
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                 )
             } else {
-                CircleIconButton(Icons.Default.Search) { showSearch = !showSearch }
+                CircleBtn(Icons.Outlined.Search) { showSearch = !showSearch }
                 Spacer(Modifier.width(8.dp))
-                CircleIconButton(Icons.Default.Sort) { showSort = true }
+                CircleBtn(Icons.Outlined.Sort) { showSort = true }
             }
         }
 
@@ -154,9 +167,8 @@ fun FilesScreen(
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
-        // ---- 列表 ----
         Box(Modifier.weight(1f)) {
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -164,50 +176,30 @@ fun FilesScreen(
                 }
                 state.error.isNotBlank() -> ErrorView(state.error) { vm.refresh() }
                 state.items.isEmpty() -> EmptyView()
-                else -> {
-                    val dirs = state.items.filter { it.isDirectory }
-                    val files = state.items.filterNot { it.isDirectory }
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        if (dirs.isNotEmpty()) {
-                            item { SectionHeader("文件夹") }
-                            itemsIndexed(dirs, key = { _, f -> f.fsId }) { i, f ->
-                                FileRow(
-                                    file = f,
-                                    selected = f.fsId in state.selected,
-                                    selecting = state.selecting,
-                                    isFirst = i == 0,
-                                    isLast = i == dirs.lastIndex,
-                                    onClick = {
-                                        if (state.selecting) vm.toggleSelect(f) else vm.enter(f)
-                                    },
-                                    onLongClick = { if (!state.selecting) vm.beginSelect(f) },
-                                    onMore = { actionTarget = f },
-                                )
-                            }
-                        }
-                        if (files.isNotEmpty()) {
-                            item { SectionHeader("文件") }
-                            itemsIndexed(files, key = { _, f -> f.fsId }) { i, f ->
-                                FileRow(
-                                    file = f,
-                                    selected = f.fsId in state.selected,
-                                    selecting = state.selecting,
-                                    isFirst = i == 0,
-                                    isLast = i == files.lastIndex,
-                                    onClick = {
-                                        if (state.selecting) vm.toggleSelect(f) else onOpenFile(f)
-                                    },
-                                    onLongClick = { if (!state.selecting) vm.beginSelect(f) },
-                                    onMore = { actionTarget = f },
-                                )
-                            }
-                        }
-                        item { Spacer(Modifier.height(120.dp)) }
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    // 文件夹和文件统一列表，文件夹由 ViewModel 排在前
+                    itemsIndexed(state.items, key = { _, f -> f.fsId }) { i, f ->
+                        FileRow(
+                            file = f,
+                            selected = f.fsId in state.selected,
+                            selecting = state.selecting,
+                            isFirst = i == 0,
+                            isLast = i == state.items.lastIndex,
+                            onClick = {
+                                when {
+                                    state.selecting -> vm.toggleSelect(f)
+                                    f.isDirectory -> vm.enter(f)
+                                    else -> onOpenFile(f)
+                                }
+                            },
+                            onLongClick = { if (!state.selecting) vm.beginSelect(f) },
+                            onMore = { actionTarget = f },
+                        )
                     }
+                    item { Spacer(Modifier.height(130.dp)) }
                 }
             }
 
-            // 多选底部操作条
             if (state.selecting) {
                 Row(
                     Modifier
@@ -229,7 +221,6 @@ fun FilesScreen(
         }
     }
 
-    // ---- 弹窗（iOS 26）----
     if (showCreate) {
         var name by remember { mutableStateOf("") }
         Ios26AlertDialog(
@@ -305,7 +296,7 @@ fun FilesScreen(
 }
 
 @Composable
-private fun CircleIconButton(icon: ImageVector, onClick: () -> Unit) {
+private fun CircleBtn(icon: ImageVector, onClick: () -> Unit) {
     val colors = LocalAppColors.current
     Box(
         Modifier
@@ -317,16 +308,6 @@ private fun CircleIconButton(icon: ImageVector, onClick: () -> Unit) {
     ) {
         Icon(icon, null, tint = colors.accent, modifier = Modifier.size(18.dp))
     }
-}
-
-@Composable
-private fun SectionHeader(text: String) {
-    Text(
-        text,
-        fontSize = 13.sp,
-        color = LocalAppColors.current.textSecondary,
-        modifier = Modifier.padding(start = 32.dp, top = 6.dp, bottom = 6.dp),
-    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -354,7 +335,7 @@ private fun FileRow(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .height(58.dp)
+            .height(60.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(
                 RoundedCornerShape(
@@ -380,18 +361,12 @@ private fun FileRow(
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 图标
-        Box(
-            Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                iconFor(file),
-                contentDescription = null,
-                tint = if (file.isDirectory) colors.accent else colors.textSecondary,
-                modifier = Modifier.size(24.dp),
-            )
-        }
+        Icon(
+            painter = painterResource(id = iconResFor(file)),
+            contentDescription = null,
+            modifier = Modifier.size(30.dp),
+            tint = Color.Unspecified,
+        )
         Spacer(Modifier.width(12.dp))
 
         Column(Modifier.weight(1f)) {
@@ -420,21 +395,9 @@ private fun FileRow(
                 contentAlignment = Alignment.Center,
             ) {
                 if (selected) {
-                    Icon(
-                        Icons.Default.Check,
-                        null,
-                        tint = Color.White,
-                        modifier = Modifier.size(15.dp),
-                    )
+                    Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
                 }
             }
-        } else if (file.isDirectory) {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                null,
-                tint = colors.textTertiary,
-                modifier = Modifier.size(18.dp),
-            )
         } else {
             Box(Modifier.size(30.dp).clickable(onClick = onMore), contentAlignment = Alignment.Center) {
                 Icon(
@@ -488,14 +451,28 @@ private fun ErrorView(msg: String, onRetry: () -> Unit) {
     }
 }
 
-fun iconFor(file: PanFile): ImageVector = when {
-    file.isDirectory -> Icons.Outlined.Folder
-    file.category == 3 || file.name.hasExt("mp4", "mkv", "avi", "mov", "flv", "ts", "webm") -> Icons.Outlined.Movie
-    file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic") -> Icons.Outlined.Image
-    file.category == 4 || file.name.hasExt("mp3", "flac", "aac", "wav", "m4a", "ogg") -> Icons.Outlined.AudioFile
-    file.name.hasExt("pdf") -> Icons.Outlined.PictureAsPdf
-    file.name.hasExt("txt", "md", "json", "xml", "log", "csv") -> Icons.Outlined.Description
-    else -> Icons.Outlined.Description
+/** 用百度网盘原版图标资源，按类型映射 */
+fun iconResFor(file: PanFile): Int = when {
+    file.isDirectory -> R.drawable.fitype_icon_tsbg_folder
+    file.name.hasExt("pdf") -> R.drawable.fitype_icon_tsbg_pdf
+    file.name.hasExt("doc", "docx") -> R.drawable.fitype_icon_tsbg_word
+    file.name.hasExt("ppt", "pptx") -> R.drawable.fitype_icon_tsbg_ppt
+    file.name.hasExt("xls", "xlsx", "csv") -> R.drawable.fitype_icon_tsbg_number
+    file.name.hasExt("txt", "md", "log") -> R.drawable.fitype_icon_tsbg_txt
+    file.name.hasExt("html", "htm") -> R.drawable.fitype_icon_tsbg_html
+    file.name.hasExt("epub") -> R.drawable.fitype_icon_tsbg_epub
+    file.name.hasExt("zip", "rar", "7z", "tar", "gz") -> R.drawable.fitype_icon_tsbg_archive
+    file.name.hasExt("apk") -> R.drawable.fitype_icon_tsbg_apk
+    file.name.hasExt("bt", "torrent") -> R.drawable.fitype_icon_tsbg_bt
+    file.name.hasExt("vcf") -> R.drawable.fitype_icon_tsbg_vcf
+    file.name.hasExt("vsd", "vsdx") -> R.drawable.fitype_icon_tsbg_vsd
+    file.category == 4 || file.name.hasExt("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape") ->
+        R.drawable.fitype_icon_tsbg_music
+    file.category == 3 || file.name.hasExt("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "rmvb") ->
+        R.drawable.fitype_icon_tsbg_pand
+    file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic") ->
+        R.drawable.fitype_icon_tsbg_pand
+    else -> R.drawable.fitype_icon_tsbg_other
 }
 
 fun String.hasExt(vararg exts: String): Boolean =

@@ -3,12 +3,8 @@ package com.panclone.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,16 +29,18 @@ import com.panclone.app.ui.screen.settings.SettingsScreen
 import com.panclone.app.ui.screen.share.ShareScreen
 import com.panclone.app.ui.screen.transfer.TransferScreen
 import com.panclone.app.ui.theme.LocalAppColors
+import com.panclone.app.ui.theme.LocalPageBackdrop
 
 private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp")
 
+// 图标取自百度网盘原版资源，tint 着色出选中态
 private val navItems = listOf(
-    NavItem("文件", Icons.Default.Cloud),
-    NavItem("传输", Icons.Default.Download),
-    NavItem("分享", Icons.Default.Share),
-    NavItem("我的", Icons.Default.Person),
+    NavItem("文件", iconRes = com.panclone.app.R.drawable.tab_file),
+    NavItem("传输", iconRes = com.panclone.app.R.drawable.tab_transfer),
+    NavItem("分享", iconRes = com.panclone.app.R.drawable.tab_share),
+    NavItem("我的", iconRes = com.panclone.app.R.drawable.tab_mine),
 )
 
 @Composable
@@ -65,37 +63,38 @@ fun AppRoot(
 
         Screen.MAIN -> {
             val stateHolder = rememberSaveableStateHolder()
-            // 页面内容绘制到这一层，底栏对它做实时模糊（液态玻璃的关键）
             val pageBackdrop = rememberLayerBackdrop()
 
-            Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
-                Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
-                    stateHolder.SaveableStateProvider(tab) {
-                        when (tab) {
-                            0 -> FilesScreen(
-                                onOpenFile = { file ->
-                                    current = file
-                                    screen = if (file.name.substringAfterLast('.', "").lowercase() in VIDEO_EXTS)
-                                        Screen.PLAYER else Screen.PREVIEW
-                                },
-                                onLogout = { screen = Screen.LOGIN },
-                            )
-                            1 -> TransferScreen()
-                            2 -> ShareScreen()
-                            else -> SettingsScreen(
-                                onLogout = { screen = Screen.LOGIN },
-                                onThemeModeChange = onThemeModeChange,
-                            )
+            CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+                Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
+                    Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                        stateHolder.SaveableStateProvider(tab) {
+                            when (tab) {
+                                0 -> FilesScreen(
+                                    onOpenFile = { file ->
+                                        current = file
+                                        screen = if (file.name.substringAfterLast('.', "").lowercase() in VIDEO_EXTS)
+                                            Screen.PLAYER else Screen.PREVIEW
+                                    },
+                                    onLogout = { screen = Screen.LOGIN },
+                                )
+                                1 -> TransferScreen()
+                                2 -> ShareScreen()
+                                else -> SettingsScreen(
+                                    onLogout = { screen = Screen.LOGIN },
+                                    onThemeModeChange = onThemeModeChange,
+                                )
+                            }
                         }
                     }
-                }
 
-                LiquidGlassTabBar(
-                    items = navItems,
-                    selectedIndex = tab,
-                    backdrop = pageBackdrop,
-                    onSelected = { tab = it },
-                )
+                    LiquidGlassTabBar(
+                        items = navItems,
+                        selectedIndex = tab,
+                        backdrop = pageBackdrop,
+                        onSelected = { tab = it },
+                    )
+                }
             }
         }
     }

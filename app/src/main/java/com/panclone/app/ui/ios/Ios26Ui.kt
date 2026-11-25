@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -191,8 +192,15 @@ fun Ios26Dialog(
                         scaleY = scale
                     }
                     .clip(Ios26DialogShape)
-                    .background(ios26CardColor())
-                    .border(0.6.dp, ios26Hairline(), Ios26DialogShape),
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                ios26CardColor(),
+                                ios26CardColor().copy(alpha = 0.97f),
+                            )
+                        )
+                    )
+                    .border(0.7.dp, ios26Hairline(), Ios26DialogShape),
                 content = content,
             )
         }
