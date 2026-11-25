@@ -69,7 +69,8 @@ class FilesViewModel : ViewModel() {
             refreshing = refresh,
             error = "",
             empty = false,
-            selectingReset(),
+            selectMode = false,
+            selected = emptySet(),
         )
         viewModelScope.launch {
             val cur = _state.value
@@ -227,9 +228,6 @@ class FilesViewModel : ViewModel() {
     private fun toast(msg: String) { _state.value = _state.value.copy(message = msg) }
 
     // ---------------- 内部 ----------------
-
-    private fun FilesUiState.selectingReset(): FilesUiState =
-        copy(selectMode = false, selected = emptySet())
 
     private fun buildCrumbs(path: String): List<Crumb> {
         val out = mutableListOf(Crumb("/", "全部文件"))
