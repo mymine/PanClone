@@ -120,10 +120,7 @@ fun AppRoot(
                                     onLogout = { screen = Screen.LOGIN },
                                 )
                                 1 -> TransferScreen()
-                                else -> SettingsScreen(
-                                    onLogout = { screen = Screen.LOGIN },
-                                    onThemeModeChange = onThemeModeChange,
-                                )
+                                else -> SettingsScreen(onThemeModeChange = onThemeModeChange)
                             }
                         }
                     }

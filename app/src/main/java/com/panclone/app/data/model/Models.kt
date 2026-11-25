@@ -86,6 +86,7 @@ data class TransferTask(
     val remotePath: String,
     val localPath: String,
     val size: Long = 0,
+    val thumb: String = "",
     val done: Long = 0,
     val state: TransferState = TransferState.PENDING,
     val error: String = "",

@@ -63,9 +63,9 @@ class FileRepository(private val api: PanApi) {
         else Result.Err(api.errnoMessage(r.errno, r.showMsg), api.isAuthError(r.errno))
     }
 
-    suspend fun share(paths: List<String>, withPassword: Boolean): Result<Pair<String, String>> =
+    suspend fun share(fsIds: List<Long>, withPassword: Boolean): Result<Pair<String, String>> =
         withContext(Dispatchers.IO) {
-            val r = api.createShare(paths, period = 0, pwd = if (withPassword) "1234" else "")
+            val r = api.createShare(fsIds, period = 0, pwd = if (withPassword) "1234" else "")
             if (r.errno == 0) Result.Ok(r.shortUrl.ifBlank { r.link } to r.pwd)
             else Result.Err(api.errnoMessage(r.errno, r.showMsg), api.isAuthError(r.errno))
         }

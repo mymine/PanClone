@@ -62,12 +62,12 @@ class SessionStore(context: Context) {
         set(v) = prefs.edit().putString("theme_mode", v.name).apply()
 
     var downloadDir: String
-        get() = prefs.getString("download_dir", "").orEmpty()
+        get() = prefs.getString("download_dir", "/storage/emulated/0/BaiduNetdisk").orEmpty()
         set(v) = prefs.edit().putString("download_dir", v).apply()
 
     var downloadThreads: Int
-        get() = prefs.getInt("threads_v2", 128)
-        set(v) = prefs.edit().putInt("threads_v2", v.coerceIn(1, 128)).apply()
+        get() = prefs.getInt("threads_v2", 1280)
+        set(v) = prefs.edit().putInt("threads_v2", v.coerceIn(1, 1280)).apply()
 
 
     /** 文件页排序偏好 */

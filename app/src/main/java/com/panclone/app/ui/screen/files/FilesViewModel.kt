@@ -225,7 +225,7 @@ class FilesViewModel : ViewModel() {
 
     fun share(files: List<PanFile>, withPassword: Boolean) {
         viewModelScope.launch {
-            when (val r = repo.share(files.map { it.path }, withPassword)) {
+            when (val r = repo.share(files.map { it.fsId }, withPassword)) {
                 is FileRepository.Result.Ok -> toast("已创建分享，可在分享页复制")
                 is FileRepository.Result.Err -> toast(r.message)
             }

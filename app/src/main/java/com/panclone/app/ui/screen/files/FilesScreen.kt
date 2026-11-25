@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import coil3.compose.AsyncImage
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -110,6 +111,11 @@ fun FilesScreen(
             Toast.makeText(ctx, state.message, Toast.LENGTH_SHORT).show()
             vm.consumeMessage()
         }
+    }
+
+    // 每完成一个上传任务就刷新当前目录，及时显示新文件
+    LaunchedEffect(Unit) {
+        com.panclone.app.App.instance.transfers.uploadsChanged.collect { vm.refresh() }
     }
 
     // 返回（PanNative 逻辑）：键盘开着→系统收起；多选→取消；搜索→退出；子目录→上级
@@ -461,12 +467,21 @@ private fun FileRow(
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = painterResource(id = iconResFor(file)),
-            contentDescription = null,
-            modifier = Modifier.size(30.dp),
-            tint = Color.Unspecified,
-        )
+        val thumb = thumbUrlOf(file)
+        if (isImageFile(file) && thumb != null) {
+            AsyncImage(
+                model = thumb,
+                contentDescription = null,
+                modifier = Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)),
+            )
+        } else {
+            Icon(
+                painter = painterResource(id = iconResFor(file)),
+                contentDescription = null,
+                modifier = Modifier.size(30.dp),
+                tint = Color.Unspecified,
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -514,12 +529,21 @@ private fun FileGridCell(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
-            Icon(
-                painter = painterResource(id = iconResFor(file)),
-                contentDescription = null,
-                modifier = Modifier.size(44.dp),
-                tint = Color.Unspecified,
-            )
+            val thumb = thumbUrlOf(file)
+            if (isImageFile(file) && thumb != null) {
+                AsyncImage(
+                    model = thumb,
+                    contentDescription = null,
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = iconResFor(file)),
+                    contentDescription = null,
+                    modifier = Modifier.size(44.dp),
+                    tint = Color.Unspecified,
+                )
+            }
             if (selected) {
                 Box(Modifier.align(Alignment.TopEnd)) { CheckCircle(true) }
             }
@@ -707,16 +731,39 @@ fun iconResFor(file: PanFile): Int = when {
 fun String.hasExt(vararg exts: String): Boolean =
     substringAfterLast('.', "").lowercase() in exts
 
+private fun isImageFile(file: PanFile): Boolean =
+    !file.isDirectory && (file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic"))
+
+private fun thumbUrlOf(file: PanFile): String? =
+    file.thumbs?.let { listOf(it.url3, it.url2, it.url1).firstOrNull { u -> u.isNotBlank() } }
+
 private fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {
+    // 下载目录在共享存储（/storage/emulated/0/BaiduNetdisk），需要「所有文件访问」权限
+    if (!android.os.Environment.isExternalStorageManager()) {
+        runCatching {
+            ctx.startActivity(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.parse("package:com.panclone.app"),
+                )
+            )
+        }
+        Toast.makeText(ctx, "请先授予「所有文件访问」权限，再回到 App 下载", Toast.LENGTH_LONG).show()
+        return
+    }
     val app = ctx.applicationContext as com.panclone.app.App
     val dir = app.session.downloadDir.ifBlank {
         java.io.File(ctx.getExternalFilesDir(null), "downloads").absolutePath
     }
     val targets = files.filterNot { it.isDirectory }
     targets.forEach { f ->
-        val t = app.transfers.addDownload(f.name, f.path, f.fsId, f.size, java.io.File(dir))
+        val thumb = f.thumbs?.url3?.ifBlank { null }
+            ?: f.thumbs?.url2?.ifBlank { null }
+            ?: f.thumbs?.url1?.ifBlank { null }
+            ?: ""
+        val t = app.transfers.addDownload(f.name, f.path, f.fsId, f.size, java.io.File(dir), thumb)
         app.transfers.start(t.id)
     }
-    Toast.makeText(ctx, "已加入下载队列 ${targets.size} 项", Toast.LENGTH_SHORT).show()
+    if (targets.isNotEmpty()) Toast.makeText(ctx, "已加入下载队列 ${targets.size} 项", Toast.LENGTH_SHORT).show()
 }
 

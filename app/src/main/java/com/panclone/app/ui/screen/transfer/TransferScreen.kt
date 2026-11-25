@@ -1,5 +1,6 @@
 package com.panclone.app.ui.screen.transfer
 
+import android.widget.Toast
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -36,6 +38,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,7 +48,10 @@ import androidx.compose.ui.unit.sp
 import com.panclone.app.App
 import com.panclone.app.data.model.TransferKind
 import com.panclone.app.data.model.TransferState
+import coil3.compose.AsyncImage
+import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.TransferTask
+import com.panclone.app.ui.screen.files.iconResFor
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.util.formatSize
 import kotlinx.coroutines.launch
@@ -157,6 +164,7 @@ private fun GroupHead(title: String, count: Int, paused: Int) {
 @Composable
 private fun TaskCard(task: TransferTask) {
     val colors = LocalAppColors.current
+    val ctx = LocalContext.current
     Column(
         Modifier
             .fillMaxWidth()
@@ -166,6 +174,8 @@ private fun TaskCard(task: TransferTask) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            TaskIcon(task)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     task.name,
@@ -191,6 +201,10 @@ private fun TaskCard(task: TransferTask) {
                     App.instance.transfers.resume(task.id)
                 }
                 else -> Unit
+            }
+            if (task.kind == TransferKind.DOWNLOAD && task.state == TransferState.DONE) {
+                Spacer(Modifier.width(6.dp))
+                CircleBtn(Icons.Default.OpenInNew) { openDownloaded(ctx, task.localPath) }
             }
             Spacer(Modifier.width(6.dp))
             CircleBtn(Icons.Default.Close, tint = colors.textTertiary) {
@@ -218,6 +232,57 @@ private fun TaskCard(task: TransferTask) {
                 )
             }
         }
+    }
+}
+
+/** 任务缩略图：图片类显示真实预览（下载用云缩略图，上传用本地文件），其它显示类型图标 */
+@Composable
+private fun TaskIcon(task: TransferTask) {
+    val colors = LocalAppColors.current
+    val isImage = task.name.substringAfterLast('.', "").lowercase() in
+        setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic")
+    if (isImage && task.kind == TransferKind.DOWNLOAD && task.thumb.isNotBlank()) {
+        AsyncImage(
+            model = task.thumb,
+            contentDescription = null,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+        )
+        return
+    }
+    if (isImage && task.kind == TransferKind.UPLOAD && java.io.File(task.localPath).exists()) {
+        AsyncImage(
+            model = java.io.File(task.localPath),
+            contentDescription = null,
+            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+        )
+        return
+    }
+    Icon(
+        painter = painterResource(id = iconResFor(PanFile(name = task.name))),
+        contentDescription = null,
+        modifier = Modifier.size(36.dp),
+        tint = androidx.compose.ui.graphics.Color.Unspecified,
+    )
+}
+
+/** 已完成的下载：调用系统方式打开 */
+private fun openDownloaded(ctx: android.content.Context, path: String) {
+    runCatching {
+        val f = java.io.File(path)
+        if (!f.exists()) {
+            Toast.makeText(ctx, "文件不存在", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "com.panclone.app.fileprovider", f)
+        val mime = android.webkit.MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+        ctx.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(uri, mime)
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
+    }.onFailure {
+        Toast.makeText(ctx, "没有可以打开此文件的应用", Toast.LENGTH_SHORT).show()
     }
 }
 

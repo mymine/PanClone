@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.panclone.app.App
 import com.panclone.app.data.model.QuotaResponse
+import com.panclone.app.data.model.UserInfoResponse
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +16,9 @@ class SettingsViewModel : ViewModel() {
     private val _quota = MutableStateFlow(QuotaResponse())
     val quota: StateFlow<QuotaResponse> = _quota.asStateFlow()
 
+    private val _user = MutableStateFlow(UserInfoResponse())
+    val user: StateFlow<UserInfoResponse> = _user.asStateFlow()
+
     /** 主题切换后需要一个状态变化让根 Composable 重组 */
     private val _themeTick = MutableStateFlow(0)
     val themeTick: StateFlow<Int> = _themeTick.asStateFlow()
@@ -22,7 +26,15 @@ class SettingsViewModel : ViewModel() {
     init { refresh() }
 
     fun refresh() {
-        viewModelScope.launch { _quota.value = api.quota() }
+        viewModelScope.launch {
+            _quota.value = api.quota()
+            val u = api.userInfo()
+            _user.value = u
+            if (u.errno == 0) {
+                App.instance.session.userName = u.baiduName.ifBlank { u.netdiskName }
+                App.instance.session.avatarUrl = u.avatarUrl
+            }
+        }
     }
 
     fun requestRecompose() { _themeTick.value = _themeTick.value + 1 }

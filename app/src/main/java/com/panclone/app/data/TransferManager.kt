@@ -43,6 +43,10 @@ class TransferManager(
     val tasks: StateFlow<List<TransferTask>> = _tasks.asStateFlow()
 
     private val jobs = ConcurrentHashMap<String, Job>()
+
+    /** 上传完成计数：文件页订阅它，每完成一个上传就刷新当前目录 */
+    private val _uploadsChanged = MutableStateFlow(0)
+    val uploadsChanged: StateFlow<Int> = _uploadsChanged.asStateFlow()
     private val fsIds = ConcurrentHashMap<String, Long>()
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
     private val storeFile = File(context.filesDir, "transfers.json")
@@ -66,7 +70,7 @@ class TransferManager(
 
     fun registerFsId(path: String, fsId: Long) { fsIds[path] = fsId }
 
-    fun addDownload(name: String, remotePath: String, fsId: Long, size: Long, localDir: File): TransferTask {
+    fun addDownload(name: String, remotePath: String, fsId: Long, size: Long, localDir: File, thumb: String = ""): TransferTask {
         val dir = if (localDir.exists() || localDir.mkdirs()) localDir else File(context.filesDir, "downloads").apply { mkdirs() }
         val target = uniqueFile(dir, name)
         fsIds[remotePath] = fsId
@@ -77,6 +81,7 @@ class TransferManager(
             remotePath = remotePath,
             localPath = target.absolutePath,
             size = size,
+            thumb = thumb,
         )
         _tasks.value = _tasks.value + task
         persist()
@@ -109,6 +114,7 @@ class TransferManager(
                     TransferKind.DOWNLOAD -> download(taskId, task)
                     TransferKind.UPLOAD -> upload(taskId, task)
                 }
+                if (task.kind == TransferKind.UPLOAD) _uploadsChanged.value += 1
                 update(taskId) { it.copy(state = TransferState.DONE) }
             } catch (e: Exception) {
                 update(taskId) {
@@ -139,12 +145,12 @@ class TransferManager(
     }
 
     /**
-     * 分块下载（参考 PanNative）：256KB/块（官方 App 同款；大跨度 Range 会被 CDN 403 hitcode:104），
-     * 滑动窗口并发（线程数可配，最大 128），按序写盘；从 task.done 断点续传，进度每秒落盘。
-     * 块失败两段重试：等 900ms 重试 → 刷新直链重试；仍失败任务置 FAILED（不崩 App）。
+     * 下载调度（网页版抓包结论）：
+     *  - <295MB：PCS locatedownload（预览通道）+ 分块并发（大跨度 Range 会被 CDN 403，256KB/块）
+     *  - ≥295MB：官方预览通道限 300MB，走网页版 /api/download 通道（sign=base64(rc4(sign3,sign1))），单连接流式
+     * 块失败两段重试（等 900ms → 刷新直链）；失败任务置 FAILED，不崩 App；断点续传。
      */
     private suspend fun download(taskId: String, task: TransferTask) {
-        val chunk = 256L * 1024
         val total = task.size.coerceAtLeast(1)
         val target = File(task.localPath)
         val part = File(task.localPath + ".part")
@@ -157,10 +163,84 @@ class TransferManager(
         RandomAccessFile(part, "rw").use { it.setLength(total) }
         update(taskId) { it.copy(done = startPos) }
 
-        val urlRef = java.util.concurrent.atomic.AtomicReference(api.locatedownload(task.remotePath))
-        if (urlRef.get().isBlank()) throw IllegalStateException("获取直链失败，可能登录已失效")
+        val fsId = fsIds[task.remotePath] ?: 0L
+        val useDirect = task.size >= 295L * 1024 * 1024 && fsId > 0
 
-        val threads = threads().coerceIn(1, 128)
+        val url = if (useDirect) {
+            val u = api.dlinkWeb(fsId)
+            if (u.isBlank()) throw IllegalStateException("获取直链失败（大文件通道），可能登录已失效")
+            u
+        } else {
+            val u = api.locatedownload(task.remotePath)
+            if (u.isBlank()) throw IllegalStateException("获取直链失败，可能登录已失效")
+            u
+        }
+
+        if (useDirect) {
+            downloadDirect(taskId, task, url, part, startPos, total)
+        } else {
+            downloadChunked(taskId, task, url, part, startPos, total)
+        }
+
+        if (!part.renameTo(target)) {
+            part.copyTo(target, overwrite = true)
+            part.delete()
+        }
+        update(taskId) { it.copy(done = total) }
+        persist()
+    }
+
+    /** ≥295MB：网页版 dlink 单连接流式下载（206 支持断点续传；200 则从头） */
+    private suspend fun downloadDirect(taskId: String, task: TransferTask, url: String, part: File, startPos: Long, total: Long) {
+        withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", PanApi.UA_WEB)
+                .header("Accept-Encoding", "identity")
+                .header("Range", "bytes=$startPos-")
+                .build()
+            api.downloadClient.newCall(req).execute().use { resp ->
+                if (resp.code == 416) return@withContext
+                if (!resp.isSuccessful) throw IllegalStateException("下载失败（HTTP ${resp.code}），链接可能过期，请暂停后重试")
+                val input = resp.body?.byteStream() ?: throw IllegalStateException("空响应")
+                var pos = if (resp.code == 206) startPos else 0L
+                RandomAccessFile(part, "rw").use { out ->
+                    out.seek(pos)
+                    val buf = ByteArray(256 * 1024)
+                    var lastPersist = 0L
+                    while (pos < total) {
+                        val want = minOf(buf.size.toLong(), total - pos).toInt()
+                        val n = input.read(buf, 0, want)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        pos += n
+                        update(taskId) { it.copy(done = pos) }
+                        val now = System.currentTimeMillis()
+                        if (now - lastPersist > 1000) { persist(); lastPersist = now }
+                    }
+                    if (pos < total) throw IllegalStateException("下载中断（${formatBytes(pos)}/${formatBytes(total)}），请暂停后重试")
+                }
+            }
+        }
+    }
+
+    private fun formatBytes(b: Long): String = when {
+        b >= 1L shl 30 -> String.format("%.1fGB", b.toDouble() / (1L shl 30))
+        b >= 1L shl 20 -> String.format("%.1fMB", b.toDouble() / (1L shl 20))
+        b >= 1L shl 10 -> String.format("%.0fKB", b.toDouble() / (1L shl 10))
+        else -> "${b}B"
+    }
+
+    /** <295MB：分块并发（窗口=线程数，块大小随并发自适应，限制在途内存） */
+    private suspend fun downloadChunked(taskId: String, task: TransferTask, url0: String, part: File, startPos: Long, total: Long) {
+        val urlRef = java.util.concurrent.atomic.AtomicReference(url0)
+        val threads = threads().coerceIn(1, 1280)
+        val chunk = when {
+            threads <= 64 -> 256L * 1024
+            threads <= 256 -> 128L * 1024
+            threads <= 512 -> 64L * 1024
+            else -> 32L * 1024
+        }
         val counter = AtomicLong(startPos)
 
         suspend fun fetch(off: Long, span: Long, u: String): ChunkRes = withContext(Dispatchers.IO) {
@@ -206,7 +286,7 @@ class TransferManager(
                     queue.close()
                 }
             }
-            // 消费者：按序写盘（乱序到达不影响顺序），断点即当前写盘位置
+            // 消费者：按序写盘，断点即当前写盘位置
             RandomAccessFile(part, "rw").use { out ->
                 var lastPersist = 0L
                 for (deferred in queue) {
@@ -237,14 +317,9 @@ class TransferManager(
                 }
             }
         }
-
-        if (!part.renameTo(target)) {
-            part.copyTo(target, overwrite = true)
-            part.delete()
-        }
-        update(taskId) { it.copy(done = total) }
-        persist()
     }
+
+    private class ChunkRes(val off: Long, val data: ByteArray?, val err: String?)
 
     private class ChunkRes(val off: Long, val data: ByteArray?, val err: String?)
 

@@ -200,25 +200,31 @@ class PanApi(private val cookieProvider: () -> String) {
     // ---------------- 写 ----------------
 
     /**
-     * 新建文件夹：/api/create，isdir=1，block_list 必须是 "[]"。
-     * 返回的 errno=0 即成功；-8/-12 表示已存在。
+     * 新建文件夹（网页版抓包版）：/api/create?a=commit&bdstoken&web=1，
+     * path 必须是「完整的新目录路径」（父目录拼名称），只传父目录会报参数错误。
      */
     suspend fun createFolder(dir: String, name: String): SimpleResponse {
-        val text = post(
+        val full = if (dir.endsWith("/")) dir + name else "$dir/$name"
+        val text = postQ(
             "/api/create",
             mapOf(
-                "path" to dir,
-                "isdir" to "1",
-                "block_list" to "[]",
-                "name" to name,
-                "size" to "0",
+                "a" to "commit",
+                "bdstoken" to bdstoken(),
                 "clienttype" to "0",
                 "app_id" to APP_ID,
-                "channel" to "chunlei",
                 "web" to "1",
             ),
+            mapOf(
+                "path" to full,
+                "isdir" to "1",
+                "block_list" to "[]",
+            ),
         )
-        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+        val resp = parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+        if (resp.errno != 0) {
+            android.util.Log.w("PanApi", "createFolder errno=${resp.errno} full=$full raw=" + text.take(400))
+        }
+        return resp
     }
 
     /**
@@ -275,52 +281,85 @@ class PanApi(private val cookieProvider: () -> String) {
         return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
     }
 
-    /** 删除：opera=delete，filelist 是路径字符串数组 */
+    /**
+     * 删除（网页版抓包版）：async=2 + newVerify=1 + bdstoken（缺 newVerify 会 errno=8001 安全验证拦截）。
+     * 提交后返回 taskid，轮询 /share/taskquery 直到任务结束，task_errno=0 即成功。
+     */
     suspend fun delete(paths: List<String>): SimpleResponse {
         val body = buildJsonArray { paths.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }.toString()
-        val text = post(
+        val text = postQ(
             "/api/filemanager",
             mapOf(
-                "opera" to "delete",
-                "async" to "1",
+                "async" to "2",
                 "onnest" to "fail",
-                "filelist" to body,
+                "opera" to "delete",
+                "bdstoken" to bdstoken(),
+                "newVerify" to "1",
                 "clienttype" to "0",
                 "app_id" to APP_ID,
-                "channel" to "chunlei",
                 "web" to "1",
             ),
+            mapOf("filelist" to body),
         )
         val resp = parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
         if (resp.errno != 0) {
             android.util.Log.w("PanApi", "delete errno=${resp.errno} paths=$paths raw=" + text.take(500))
+            return resp
+        }
+        val taskid = Regex("\"taskid\":(\d+)").find(text)?.groupValues?.get(1)
+        if (taskid != null) {
+            repeat(10) {
+                kotlinx.coroutines.delay(700)
+                val tq = get(
+                    "/share/taskquery",
+                    mapOf("taskid" to taskid, "clienttype" to "0", "app_id" to APP_ID, "web" to "1"),
+                )
+                val st = Regex("\"status\":\"([^\" ]+)\"").find(tq)?.groupValues?.get(1).orEmpty()
+                val te = Regex("\"task_errno\":(-?\d+)").find(tq)?.groupValues?.get(1)?.toInt() ?: -99
+                if (st != "running") {
+                    return if (te == 0) resp else SimpleResponse(errno = te, showMsg = "删除任务执行失败")
+                }
+            }
         }
         return resp
     }
 
-    /** 创建分享 */
-    suspend fun createShare(paths: List<String>, period: Int = 0, pwd: String = ""): ShareResponse {
-        val body = buildJsonArray { paths.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }.toString()
-        val text = post(
-            "/api/share/set",
+    /**
+     * 创建分享（网页版抓包版）：端点是 /share/set（无 /api 前缀，/api/share/set 已 404）。
+     * fid_list 是 fs_id 数字数组；pwd 4 位；schannel=4 私密链接。
+     */
+    suspend fun createShare(fsIds: List<Long>, period: Int = 0, pwd: String = ""): ShareResponse {
+        val fidList = fsIds.joinToString(",", "[", "]")
+        val text = postQ(
+            "/share/set",
+            mapOf(
+                "app_id" to APP_ID,
+                "channel" to "chunlei",
+                "clienttype" to "0",
+                "web" to "1",
+                "bdstoken" to bdstoken(),
+            ),
             mapOf(
                 "period" to period.toString(),
                 "pwd" to pwd,
-                "eflag_disable" to "true",
-                "channel_list" to "[]",
                 "schannel" to "4",
-                "clienttype" to "0",
-                "app_id" to APP_ID,
-                "fid_list" to body,
+                "channel_list" to "[]",
+                "eflag_disable" to "true",
+                "fid_list" to fidList,
             ),
         )
-        return parse<ShareResponse>(text) ?: ShareResponse(errno = -1, showMsg = "响应解析失败")
+        val resp = parse<ShareResponse>(text) ?: ShareResponse(errno = -1, showMsg = "响应解析失败")
+        if (resp.errno != 0) {
+            android.util.Log.w("PanApi", "share/set errno=${resp.errno} raw=" + text.take(400))
+        }
+        return resp
     }
 
     suspend fun cancelShare(shareIds: List<Long>): SimpleResponse {
-        val text = post(
-            "/api/share/cancel",
-            mapOf("shareid_list" to shareIds.joinToString(",", "[", "]"), "clienttype" to "0", "app_id" to APP_ID),
+        val text = postQ(
+            "/share/cancel",
+            mapOf("app_id" to APP_ID, "channel" to "chunlei", "clienttype" to "0", "web" to "1", "bdstoken" to bdstoken()),
+            mapOf("shareIdList" to shareIds.joinToString(",", "[", "]")),
         )
         return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
     }
@@ -528,4 +567,68 @@ class PanApi(private val cookieProvider: () -> String) {
         java.security.MessageDigest.getInstance("MD5")
             .digest(data.copyOf(len))
             .joinToString("") { String.format("%02x", it) }
+
+    // ---------------- 大文件下载通道（网页版 /api/download，抓包确认） ----------------
+
+    /**
+     * 网页版下载直链（官方预览通道限 300MB 内，≥295MB 的文件走这里）。
+     * 抓包流程：gettemplatevariable 取 sign1/sign3/timestamp
+     *   → sign = base64(RC4(key=sign3, data=sign1))   // 已实测与网页版完全一致
+     *   → /api/download?fidlist=[fsid]&type=dlink&vip=0&sign=..&timestamp=.. → dlink（8h 有效）
+     */
+    suspend fun dlinkWeb(fsId: Long): String = withContext(Dispatchers.IO) {
+        val t = get(
+            "/api/gettemplatevariable",
+            mapOf(
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "web" to "1",
+                "fields" to "[\"sign1\",\"sign3\",\"timestamp\"]",
+            ),
+        )
+        val s1 = Regex("\"sign1\":\"([^\"]+)\"").find(t)?.groupValues?.get(1).orEmpty()
+        val s3 = Regex("\"sign3\":\"([^\"]+)\"").find(t)?.groupValues?.get(1).orEmpty()
+        val ts = Regex("\"timestamp\":(\d+)").find(t)?.groupValues?.get(1).orEmpty()
+        if (s1.isBlank() || s3.isBlank() || ts.isBlank()) {
+            android.util.Log.w("PanApi", "dlinkWeb sign fetch fail: " + t.take(300))
+            return@withContext ""
+        }
+        val sign = java.util.Base64.getEncoder().encodeToString(rc4(s3.toByteArray(), s1.toByteArray()))
+        val text = get(
+            "/api/download",
+            mapOf(
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "web" to "1",
+                "fidlist" to "[$fsId]",
+                "type" to "dlink",
+                "vip" to "0",
+                "sign" to sign,
+                "timestamp" to ts,
+            ),
+        )
+        val link = Regex("\"dlink\":\"([^\"]+)\"").find(text)?.groupValues?.get(1)?.replace("\\/", "/").orEmpty()
+        if (link.isBlank()) android.util.Log.w("PanApi", "dlinkWeb fail: " + text.take(300))
+        link
+    }
+
+    /** 标准 RC4（网页版 sign 算法） */
+    private fun rc4(key: ByteArray, data: ByteArray): ByteArray {
+        val s = IntArray(256) { it }
+        var j = 0
+        for (i in 0 until 256) {
+            j = (j + s[i] + (key[i % key.size].toInt() and 0xFF)) % 256
+            val t = s[i]; s[i] = s[j]; s[j] = t
+        }
+        val out = ByteArray(data.size)
+        var i = 0
+        j = 0
+        for (n in data.indices) {
+            i = (i + 1) % 256
+            j = (j + s[i]) % 256
+            val t = s[i]; s[i] = s[j]; s[j] = t
+            out[n] = (data[n].toInt() xor s[(s[i] + s[j]) % 256]).toByte()
+        }
+        return out
+    }
 }

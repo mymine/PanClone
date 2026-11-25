@@ -54,19 +54,17 @@ import com.panclone.app.util.formatSize
 
 @Composable
 fun SettingsScreen(
-    onLogout: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     vm: SettingsViewModel = viewModel(),
 ) {
     val colors = LocalAppColors.current
-    val ctx = LocalContext.current
     val quota by vm.quota.collectAsState()
+    val user by vm.user.collectAsState()
     val session = App.instance.session
 
     var themeMode by remember { mutableStateOf(session.themeMode) }
     var threads by remember { mutableIntStateOf(session.downloadThreads) }
     var showThemeSheet by remember { mutableStateOf(false) }
-    var showLogoutSheet by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 120.dp),
@@ -90,9 +88,9 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (session.avatarUrl.isNotBlank() && session.avatarUrl != "https:") {
+            if (user.avatarUrl.isNotBlank() && user.avatarUrl != "https:") {
                 AsyncImage(
-                    model = session.avatarUrl,
+                    model = user.avatarUrl,
                     contentDescription = null,
                     modifier = Modifier.size(60.dp).clip(CircleShape),
                 )
@@ -107,7 +105,7 @@ fun SettingsScreen(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    session.userName.ifBlank { "已登录" },
+                    user.baiduName.ifBlank { user.netdiskName.ifBlank { session.userName.ifBlank { "已登录" } } },
                     fontSize = 19.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary,
@@ -147,42 +145,13 @@ fun SettingsScreen(
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Slider(
                     value = threads.toFloat(),
-                    onValueChange = { threads = it.toInt().coerceIn(1, 128) },
+                    onValueChange = { threads = it.toInt().coerceIn(1, 1280) },
                     onValueChangeFinished = { session.downloadThreads = threads },
-                    valueRange = 1f..128f,
+                    valueRange = 1f..1280f,
                 )
             }
         }
 
-        Spacer(Modifier.height(24.dp))
-
-        // 其他
-        GroupTitle("其他")
-        GroupCard {
-            SettingRow("清除缓存", "", showChevron = false) {
-                ctx.cacheDir.deleteRecursively()
-                Toast.makeText(ctx, "已清除缓存", Toast.LENGTH_SHORT).show()
-            }
-            Hairline()
-            SettingRow("版本", "1.0.0", showChevron = false) {}
-        }
-
-        Spacer(Modifier.height(28.dp))
-
-        // 退出登录
-        Text(
-            "退出登录",
-            color = colors.danger,
-            fontSize = 17.sp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(Radius.card))
-                .background(colors.cardBackground)
-                .clickable { showLogoutSheet = true }
-                .padding(vertical = 15.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
     }
 
     if (showThemeSheet) {
@@ -203,18 +172,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showLogoutSheet) {
-        Ios26ActionSheet(
-            actions = listOf(
-                Ios26Action("退出登录", destructive = true) {
-                    showLogoutSheet = false
-                    session.logout()
-                    onLogout()
-                },
-            ),
-            onDismiss = { showLogoutSheet = false },
-        )
-    }
 }
 
 @Composable
