@@ -48,7 +48,7 @@ fun ShareScreen() {
                 Text("暂无分享记录，在文件页长按文件即可创建分享", color = colors.textSecondary)
             }
         } else {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp)) {
                 shareHistory.forEach { (link, pwd) ->
                     Column(
                         Modifier

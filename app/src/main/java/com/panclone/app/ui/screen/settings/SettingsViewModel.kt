@@ -26,4 +26,21 @@ class SettingsViewModel : ViewModel() {
     }
 
     fun requestRecompose() { _themeTick.value = _themeTick.value + 1 }
+
+    /** 下载链路自检：取根目录第一个文件试下载首段 */
+    fun probeDownload(onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            val list = api.list("/", num = 50)
+            val file = list.list.firstOrNull { it.isDir == 0 }
+            if (file == null) {
+                onResult("根目录没有可测的文件")
+                return@launch
+            }
+            val r = com.panclone.app.data.net.DownloadProbe.probe(file.fsId, file.path)
+            onResult(
+                if (r.ok) "✅ ${file.name}\nvia=${r.via} HTTP=${r.code} 收到${r.bytes}字节"
+                else "❌ ${file.name}\n${r.detail}\nnative=${com.panclone.app.data.net.BaiduPan.isReady}"
+            )
+        }
+    }
 }

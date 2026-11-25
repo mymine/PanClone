@@ -176,7 +176,7 @@ fun FilesScreen(
                             onMore = { menuFor = file },
                         )
                     }
-                    item { Spacer(Modifier.height(96.dp)) }
+                    item { Spacer(Modifier.height(120.dp)) }
                 }
             }
         }

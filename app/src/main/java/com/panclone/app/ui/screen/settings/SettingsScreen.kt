@@ -60,7 +60,7 @@ fun SettingsScreen(
     var threads by remember { mutableIntStateOf(session.downloadThreads) }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 100.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 120.dp),
     ) {
         Text(
             "我的",
@@ -165,6 +165,11 @@ fun SettingsScreen(
             }
             SettingRow("开源许可", "Miuix · COUI · Backdrop · Media3") {
                 Toast.makeText(ctx, "见项目仓库 NOTICE", Toast.LENGTH_SHORT).show()
+            }
+            SettingRow("下载链路自检", "点一下测首文件能否下载") {
+                vm.probeDownload { msg ->
+                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                }
             }
             SettingRow("版本", "1.0.0") {}
         }

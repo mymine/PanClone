@@ -90,6 +90,7 @@ fun TransferScreen() {
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                         ) { Text("清空已完成") }
                     }
+                    Spacer(Modifier.height(120.dp))
                 }
             }
         }
