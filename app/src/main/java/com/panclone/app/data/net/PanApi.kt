@@ -491,7 +491,7 @@ class PanApi(private val cookieProvider: () -> String) {
                 .addFormDataPart(
                     "file",
                     "blob",
-                    data.asRequestBody("application/octet-stream".toMediaType()),
+                    data.toRequestBody("application/octet-stream".toMediaType()),
                 )
                 .build()
             val url = PCS_UPLOAD.toHttpUrl().newBuilder().apply {
