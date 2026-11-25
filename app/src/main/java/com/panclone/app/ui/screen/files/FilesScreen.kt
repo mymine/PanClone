@@ -205,7 +205,6 @@ fun FilesScreen(
             // 悬浮新建/上传
             if (!state.selecting) {
                 FloatingActionFab(
-                    backdrop = LocalPageBackdrop.current,
                     onUpload = { pickFilesForUpload(ctx, vm.state.value.path) },
                     onCreateFolder = { showCreate = true },
                     modifier = Modifier

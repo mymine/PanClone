@@ -37,29 +37,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.Shadow
 import com.panclone.app.ui.theme.LocalAppColors
 
 /**
  * 文件页悬浮操作钮。
  *
  * 直径 56dp 的玻璃圆钮，点击展开「上传文件 / 新建文件夹」两个玻璃胶囊。
- * 全部走 backdrop 实时模糊，和底栏同一套视觉语言。
+ * 静态玻璃质感（不采样 backdrop，避免与页面 layer 自引用导致原生崩溃）。
  */
 @Composable
 fun FloatingActionFab(
-    backdrop: Backdrop,
     onUpload: () -> Unit,
     onCreateFolder: () -> Unit,
     modifier: Modifier = Modifier,
@@ -86,14 +80,12 @@ fun FloatingActionFab(
         ) {
             Column(horizontalAlignment = Alignment.End) {
                 GlassPill(
-                    backdrop = backdrop,
                     label = "上传文件",
                     icon = Icons.Outlined.Upload,
                     onClick = { expanded = false; onUpload() },
                 )
                 Spacer(Modifier.height(10.dp))
                 GlassPill(
-                    backdrop = backdrop,
                     label = "新建文件夹",
                     icon = Icons.Outlined.CreateNewFolder,
                     onClick = { expanded = false; onCreateFolder() },
@@ -111,23 +103,16 @@ fun FloatingActionFab(
                     scaleX = if (expanded) 0.96f else 1f
                     scaleY = if (expanded) 0.96f else 1f
                 }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { CircleShape },
-                    effects = {
-                        vibrancy()
-                        blur(18.dp.toPx())
-                    },
-                    highlight = { Highlight.Default },
-                    shadow = { Shadow() },
-                    onDrawSurface = {
-                        drawRect(
-                            if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.72f)
-                            else Color.White.copy(alpha = 0.78f)
-                        )
-                    },
-                )
+                .shadow(8.dp, CircleShape)
                 .clip(CircleShape)
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            if (colors.isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
+                            if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
+                        )
+                    )
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -146,7 +131,6 @@ fun FloatingActionFab(
 
 @Composable
 private fun GlassPill(
-    backdrop: Backdrop,
     label: String,
     icon: ImageVector,
     onClick: () -> Unit,
@@ -163,23 +147,16 @@ private fun GlassPill(
     Box(
         Modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { RoundedCornerShape(24.dp) },
-                effects = {
-                    vibrancy()
-                    blur(18.dp.toPx())
-                },
-                highlight = { Highlight.Default },
-                shadow = { Shadow() },
-                onDrawSurface = {
-                    drawRect(
-                        if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.78f)
-                        else Color.White.copy(alpha = 0.84f)
-                    )
-                },
-            )
+            .shadow(8.dp, RoundedCornerShape(24.dp))
             .clip(RoundedCornerShape(24.dp))
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(
+                        if (colors.isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
+                        if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
+                    )
+                )
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Row(
