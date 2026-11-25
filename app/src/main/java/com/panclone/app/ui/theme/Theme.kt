@@ -68,7 +68,7 @@ fun AppTheme(
             MiuixTheme(colors = colors) {
                 CompositionLocalProvider(
                     LocalAppColors provides miuixAppColors(dark),
-                    LocalTitleStyle provides MiuixTheme.textStyles.title1,
+                    LocalTitleStyle provides MiuixTheme.textStyles.headline1,
                     content = content,
                 )
             }
@@ -79,7 +79,7 @@ fun AppTheme(
             COUITheme(colors = colors) {
                 CompositionLocalProvider(
                     LocalAppColors provides couiAppColors(dark),
-                    LocalTitleStyle provides COUITheme.textStyles.title1,
+                    LocalTitleStyle provides COUITheme.textStyles.headlineL,
                     content = content,
                 )
             }

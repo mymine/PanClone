@@ -95,6 +95,7 @@ dependencies {
     implementation(libs.ui.miuix)
     implementation(libs.ui.coui)
     implementation(libs.ui.backdrop)
+    implementation(libs.ui.shapes)
 }
 
 kotlin {

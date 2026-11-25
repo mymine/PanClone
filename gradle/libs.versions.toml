@@ -14,6 +14,7 @@ securityCrypto = "1.1.0"
 miuix = "0.9.4"
 coui = "2.1.0"
 backdrop = "2.0.1"
+shapes = "1.2.1"
 coroutines = "1.10.2"
 
 [libraries]
@@ -43,6 +44,7 @@ coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version
 ui-miuix = { module = "top.yukonga.miuix.kmp:miuix-ui", version.ref = "miuix" }
 ui-coui = { module = "io.github.suqi8.coui.kmp:coui-ui", version.ref = "coui" }
 ui-backdrop = { module = "io.github.kyant0:backdrop", version.ref = "backdrop" }
+ui-shapes = { module = "io.github.kyant0:shapes", version.ref = "shapes" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
