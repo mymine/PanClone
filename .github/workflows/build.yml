@@ -32,16 +32,10 @@ jobs:
           SDKMANAGER=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
           echo "sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          echo "=== 已安装 ==="
-          "$SDKMANAGER" --list_installed 2>/dev/null | head -20
-          echo "=== 尝试安装 37（含 preview 渠道） ==="
-          "$SDKMANAGER" --channel=3 "platforms;android-37" "build-tools;37.0.0" > /dev/null 2>&1 \
-            || "$SDKMANAGER" --channel=3 "platforms;android-37" > /dev/null 2>&1 \
-            || echo "37 不可用，退回 36"
-          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
-            "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" > /dev/null
-          fi
-          echo "sdk dirs:"; ls $ANDROID_HOME/platforms
+          # API 37 使用小版本号命名：platforms;android-37.0
+          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+          echo "=== platforms ==="; ls $ANDROID_HOME/platforms
+          echo "=== build-tools ==="; ls $ANDROID_HOME/build-tools
 
       - name: Build release
         run: gradle :app:assembleRelease --stacktrace --no-daemon
