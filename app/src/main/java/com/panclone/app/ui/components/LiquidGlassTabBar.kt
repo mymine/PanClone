@@ -381,8 +381,8 @@ private fun RowScope.LiquidTabItem(
         // 有未读时图标不会再被挤到偏左。
         Box(
             modifier = Modifier
-                .width(23.dp)
-                .height(23.dp),
+                .width(26.dp)
+                .height(26.dp),
             contentAlignment = Alignment.Center,
         ) {
             val mod = Modifier.fillMaxSize()

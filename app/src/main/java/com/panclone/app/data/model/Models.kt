@@ -105,3 +105,21 @@ data class TransferTask(
 
 /** 深浅色模式 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** /api/filemetas 响应：含带签名的 dlink */
+@Serializable
+data class FileMetasResponse(
+    @SerialName("errno") val errno: Int = -1,
+    @SerialName("info") val info: List<FileMetaInfo> = emptyList(),
+    @SerialName("show_msg") val showMsg: String = "",
+)
+
+@Serializable
+data class FileMetaInfo(
+    @SerialName("fs_id") val fsId: Long = 0,
+    @SerialName("path") val path: String = "",
+    @SerialName("server_filename") val name: String = "",
+    @SerialName("size") val size: Long = 0,
+    @SerialName("dlink") val dlink: String? = null,
+    @SerialName("md5") val md5: String = "",
+)

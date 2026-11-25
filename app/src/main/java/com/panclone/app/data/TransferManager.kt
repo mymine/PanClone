@@ -4,6 +4,7 @@ import android.content.Context
 import com.panclone.app.data.model.TransferKind
 import com.panclone.app.data.model.TransferState
 import com.panclone.app.data.model.TransferTask
+import com.panclone.app.data.net.BaiduPan
 import com.panclone.app.data.net.PanApi
 import com.panclone.app.data.store.SessionStore
 import kotlinx.coroutines.CoroutineScope
@@ -138,8 +139,14 @@ class TransferManager(
     /** 分段下载：part 文件按段预分配，每段用 Range 续传，按 part 已有长度跳过 */
     private suspend fun download(taskId: String, task: TransferTask) {
         val fsId = fsIds[task.remotePath] ?: 0L
-        val url = api.dlink(listOf(fsId)).firstOrNull()
-            ?: throw IllegalStateException("获取直链失败，可能登录已失效")
+        // 优先 filemetas（web 端预览/下载同源，返回带签名直链）
+        val url = api.fileMetasDlink(listOf(fsId)).firstOrNull()
+            ?: api.dlink(listOf(fsId)).firstOrNull()
+            ?: run {
+                // 回退：native 取链
+                val d = BaiduPan.downloadUrl(fsId.toString(), session.cookie)
+                if (d.ok) d.url else throw IllegalStateException("获取直链失败，可能登录已失效")
+            }
         val target = File(task.localPath)
         val part = File("${task.localPath}.part")
         val total = task.size.coerceAtLeast(1)

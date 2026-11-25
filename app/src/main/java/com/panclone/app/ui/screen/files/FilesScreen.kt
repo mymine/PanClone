@@ -60,6 +60,8 @@ import com.panclone.app.ui.ios.Ios26Action
 import com.panclone.app.ui.ios.Ios26ActionSheet
 import com.panclone.app.ui.ios.Ios26AlertDialog
 import com.panclone.app.ui.theme.LocalAppColors
+import com.panclone.app.ui.components.FloatingActionFab
+import com.panclone.app.ui.theme.LocalPageBackdrop
 import com.panclone.app.ui.theme.Radius
 import com.panclone.app.util.formatSize
 import com.panclone.app.util.formatTime
@@ -102,7 +104,7 @@ fun FilesScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize()) {
         // ---- 标题栏（在状态栏下方）----
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp),
@@ -198,6 +200,18 @@ fun FilesScreen(
                     }
                     item { Spacer(Modifier.height(130.dp)) }
                 }
+            }
+
+            // 悬浮新建/上传
+            if (!state.selecting) {
+                FloatingActionFab(
+                    backdrop = LocalPageBackdrop.current,
+                    onUpload = { pickFilesForUpload(ctx, vm.state.value.path) },
+                    onCreateFolder = { showCreate = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 20.dp, bottom = 100.dp),
+                )
             }
 
             if (state.selecting) {
@@ -492,6 +506,39 @@ private fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {
     }
     Toast.makeText(ctx, "已加入下载队列", Toast.LENGTH_SHORT).show()
 }
+
+/** 选文件并上传到指定远端目录 */
+private fun pickFilesForUpload(ctx: android.content.Context, remoteDir: String) {
+    PendingPicker.attach { uris ->
+        val app = ctx.applicationContext as com.panclone.app.App
+        var count = 0
+        uris.forEach { uri ->
+            val tmp = copyToCache(ctx, uri) ?: return@forEach
+            val t = app.transfers.addUpload(tmp, remoteDir)
+            app.transfers.start(t.id)
+            count++
+        }
+        if (count > 0) {
+            android.widget.Toast.makeText(ctx, "已加入上传队列（$count 个文件）", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+        type = "*/*"
+        putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true)
+        addCategory(android.content.Intent.CATEGORY_OPENABLE)
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    ctx.startActivity(intent)
+}
+
+private fun copyToCache(ctx: android.content.Context, uri: android.net.Uri): java.io.File? = runCatching {
+    val name = uri.lastPathSegment?.substringAfterLast('/') ?: "upload_${System.currentTimeMillis()}"
+    val out = java.io.File(ctx.cacheDir, name)
+    ctx.contentResolver.openInputStream(uri)?.use { input ->
+        out.outputStream().use { input.copyTo(it) }
+    }
+    out
+}.getOrNull()
 
 object PendingPicker {
     private var callback: ((List<android.net.Uri>) -> Unit)? = null

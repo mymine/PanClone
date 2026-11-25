@@ -2,6 +2,7 @@ package com.panclone.app.data.net
 
 import com.panclone.app.data.model.DlinkResponse
 import com.panclone.app.data.model.FileListResponse
+import com.panclone.app.data.model.FileMetasResponse
 import com.panclone.app.data.model.QuotaResponse
 import com.panclone.app.data.model.ShareResponse
 import com.panclone.app.data.model.SimpleResponse
@@ -193,6 +194,7 @@ class PanApi(private val cookieProvider: () -> String) {
                 "app_id" to APP_ID,
             ),
         )
+        android.util.Log.i("PanApi", "dlink fsIds=$fsIds raw=" + text.take(400))
         val resp = parse<DlinkResponse>(text)
         return resp?.dlink?.map { it.dlink } ?: emptyList()
     }
@@ -320,6 +322,42 @@ class PanApi(private val cookieProvider: () -> String) {
         )
         return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
     }
+
+
+    // ---------------- 高速下载：filemetas 签名直链 ----------------
+
+    /**
+     * 通过 /api/filemetas 拿带签名的 dlink。
+     *
+     * 这是 web 端预览/下载真正在用的接口：
+     * target 指定要返回的字段，dlink=1 表示需要直链。
+     * 返回的 dlink 自带 sign，可直接下载（无需额外 sign 参数）。
+     */
+    suspend fun fileMetasDlink(fsIds: List<Long>): List<String> {
+        val ids = fsIds.joinToString(",", "[", "]")
+        val text = get(
+            "/api/filemetas",
+            mapOf(
+                "target" to "[\"dlink\"]",
+                "dlink" to "1",
+                "fsids" to ids,
+                "thumb" to "1",
+                "web" to "5",
+                "app_id" to APP_ID,
+                "channel" to "chunlei",
+                "clienttype" to "0",
+            ),
+        )
+        android.util.Log.i("PanApi", "filemetas raw=" + text.take(500))
+        val resp = parse<FileMetasResponse>(text)
+        return resp?.info?.mapNotNull { it.dlink?.ifBlank { null } } ?: emptyList()
+    }
+
+    /**
+     * 重命名（用于"改成可预览后缀 → 取直链 → 下完改回"）。
+     */
+    suspend fun renameFile(fsId: Long, path: String, newName: String): SimpleResponse =
+        rename(path, newName)
 
     // ---------------- 上传（xpan 分片） ----------------
 

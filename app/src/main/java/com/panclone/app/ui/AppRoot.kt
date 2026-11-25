@@ -3,6 +3,7 @@ package com.panclone.app.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -19,15 +20,14 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.panclone.app.App
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
-import com.panclone.app.ui.components.LiquidGlassTabBar
 import com.panclone.app.ui.components.IosIcons
+import com.panclone.app.ui.components.LiquidGlassTabBar
 import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
 import com.panclone.app.ui.screen.login.LoginScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
 import com.panclone.app.ui.screen.preview.PreviewScreen
 import com.panclone.app.ui.screen.settings.SettingsScreen
-import com.panclone.app.ui.screen.share.ShareScreen
 import com.panclone.app.ui.screen.transfer.TransferScreen
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.ui.theme.LocalPageBackdrop
@@ -36,11 +36,10 @@ private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp")
 
-// iOS 26 风格自绘图标
+// 分享合并进文件页长按操作，底栏只留三项
 private val navItems = listOf(
     NavItem("文件", icon = IosIcons.Files),
     NavItem("传输", icon = IosIcons.Transfer),
-    NavItem("分享", icon = IosIcons.Share),
     NavItem("我的", icon = IosIcons.Mine),
 )
 
@@ -68,7 +67,12 @@ fun AppRoot(
 
             CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
                 Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
-                    Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .layerBackdrop(pageBackdrop)
+                    ) {
                         stateHolder.SaveableStateProvider(tab) {
                             when (tab) {
                                 0 -> FilesScreen(
@@ -80,7 +84,6 @@ fun AppRoot(
                                     onLogout = { screen = Screen.LOGIN },
                                 )
                                 1 -> TransferScreen()
-                                2 -> ShareScreen()
                                 else -> SettingsScreen(
                                     onLogout = { screen = Screen.LOGIN },
                                     onThemeModeChange = onThemeModeChange,
