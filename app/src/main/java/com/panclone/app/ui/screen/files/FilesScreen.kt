@@ -115,7 +115,21 @@ fun FilesScreen(
 
     Column(Modifier.fillMaxSize()) {
 
-        // ===== 第一行：搜索 + 视图切换 + 排序 =====
+        // ===== 顶部：渐变模糊 + 搜索 + 视图切换 + 排序（叠在列表之上）=====
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            colors.pageBackground,
+                            colors.pageBackground.copy(alpha = 0.95f),
+                            colors.pageBackground.copy(alpha = 0f),
+                        )
+                    )
+                )
+                .padding(bottom = 8.dp)
+        ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -140,8 +154,12 @@ fun FilesScreen(
                     TextField(
                         value = keyword,
                         onValueChange = { keyword = it; vm.search(it) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(34.dp),
                         singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            fontSize = 14.sp,
+                            color = colors.textPrimary,
+                        ),
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
@@ -149,6 +167,7 @@ fun FilesScreen(
                             unfocusedIndicatorColor = Color.Transparent,
                             focusedTextColor = colors.textPrimary,
                             unfocusedTextColor = colors.textPrimary,
+                            cursorColor = colors.accent,
                         ),
                     )
                 }
@@ -205,6 +224,8 @@ fun FilesScreen(
                 )
             }
         }
+
+        } // 顶部渐变区结束
 
         // ===== 列表 =====
         Box(Modifier.weight(1f)) {
@@ -272,7 +293,7 @@ fun FilesScreen(
                         onShare = { vm.share(state.selectedFiles, false) },
                     )
                 } else {
-                    FileToolbar(
+                    com.panclone.app.ui.components.FloatingActionFab(
                         onUpload = { pickFilesForUpload(ctx, state.path) { uris ->
                             val app = ctx.applicationContext as com.panclone.app.App
                             uris.forEach { uri ->
@@ -282,7 +303,8 @@ fun FilesScreen(
                                 }
                             }
                         } },
-                        onCreate = { showCreate = true },
+                        onCreateFolder = { showCreate = true },
+                        modifier = Modifier.padding(end = 16.dp),
                     )
                 }
             }

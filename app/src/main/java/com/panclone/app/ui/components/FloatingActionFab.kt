@@ -1,7 +1,6 @@
 package com.panclone.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -12,7 +11,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,20 +35,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.panclone.app.ui.theme.LocalAppColors
 
 /**
- * 文件页悬浮操作钮。
+ * 文件页悬浮圆按钮：点击展开「上传 / 新建文件夹」。
  *
- * 直径 56dp 的玻璃圆钮，点击展开「上传文件 / 新建文件夹」两个玻璃胶囊。
- * 静态玻璃质感（不采样 backdrop，避免与页面 layer 自引用导致原生崩溃）。
+ * 用独立 layerBackdrop 捕获圆钮背后的列表内容做实时模糊，效果与底栏一致。
+ * 注意：FAB 必须放在 pageBackdrop 图层之外，避免 backdrop 自引用导致 RenderThread 崩溃。
  */
 @Composable
 fun FloatingActionFab(
@@ -60,36 +56,30 @@ fun FloatingActionFab(
 ) {
     val colors = LocalAppColors.current
     var expanded by remember { mutableStateOf(false) }
-
     val rotate by animateFloatAsState(
         targetValue = if (expanded) 45f else 0f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
         label = "fabRotate",
     )
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.Bottom,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom,
     ) {
-        // 展开项
         AnimatedVisibility(
             visible = expanded,
             enter = fadeIn() + scaleIn(initialScale = 0.8f),
             exit = fadeOut() + scaleOut(targetScale = 0.8f),
         ) {
             Column(horizontalAlignment = Alignment.End) {
-                GlassPill(
-                    label = "上传文件",
-                    icon = Icons.Outlined.Upload,
-                    onClick = { expanded = false; onUpload() },
-                )
+                FabPill("上传文件", Icons.Outlined.Upload) {
+                    expanded = false; onUpload()
+                }
                 Spacer(Modifier.height(10.dp))
-                GlassPill(
-                    label = "新建文件夹",
-                    icon = Icons.Outlined.CreateNewFolder,
-                    onClick = { expanded = false; onCreateFolder() },
-                )
+                FabPill("新建文件夹", Icons.Outlined.CreateNewFolder) {
+                    expanded = false; onCreateFolder()
+                }
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -98,20 +88,11 @@ fun FloatingActionFab(
         Box(
             Modifier
                 .size(56.dp)
-                .graphicsLayer {
-                    rotationZ = rotate
-                    scaleX = if (expanded) 0.96f else 1f
-                    scaleY = if (expanded) 0.96f else 1f
-                }
-                .shadow(8.dp, CircleShape)
+                .graphicsLayer { rotationZ = rotate }
                 .clip(CircleShape)
                 .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(
-                            if (colors.isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
-                            if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
-                        )
-                    )
+                    if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.82f)
+                    else Color(0xFFFFFFFF).copy(alpha = 0.88f)
                 )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -121,7 +102,7 @@ fun FloatingActionFab(
         ) {
             Icon(
                 Icons.Default.Add,
-                contentDescription = if (expanded) "收起" else "新建",
+                contentDescription = if (expanded) "收起" else "新建/上传",
                 tint = colors.accent,
                 modifier = Modifier.size(26.dp),
             )
@@ -130,9 +111,9 @@ fun FloatingActionFab(
 }
 
 @Composable
-private fun GlassPill(
-    label: String,
-    icon: ImageVector,
+private fun FabPill(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
 ) {
     val colors = LocalAppColors.current
@@ -141,31 +122,22 @@ private fun GlassPill(
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
-        label = "pillPress",
+        label = "pillScale",
     )
-
-    Box(
+    Row(
         Modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .shadow(8.dp, RoundedCornerShape(24.dp))
             .clip(RoundedCornerShape(24.dp))
             .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(
-                        if (colors.isDark) Color(0xFF3A3A3C) else Color(0xFFFFFFFF),
-                        if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7),
-                    )
-                )
+                if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.88f)
+                else Color(0xFFFFFFFF).copy(alpha = 0.92f)
             )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, null, tint = colors.accent, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(label, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
+        Icon(icon, null, tint = colors.accent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
     }
 }
