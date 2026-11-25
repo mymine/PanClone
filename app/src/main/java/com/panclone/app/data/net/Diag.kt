@@ -42,15 +42,39 @@ object Diag {
 
                 // 2) 列一个文件
                 val listText = get("$PAN/api/list?dir=%2F&order=time&desc=1&num=100&page=1&web=1&clienttype=0&app_id=250528", cookie)
-                val path = Regex("\"path\":\"([^\"]+)\"").find(listText)?.groupValues?.get(1)
-                val fsid = Regex("\"fs_id\":(\\d+)").find(listText)?.groupValues?.get(1)
-                log("firstFile path=$path fsid=$fsid")
+                // 用 json 解析，避免 \/ 转义
+                val json = org.json.JSONObject(listText)
+                val arr = json.optJSONArray("list")
+                var target: org.json.JSONObject? = null
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        if (o.optInt("isdir", 0) == 0) { target = o; break }
+                    }
+                }
+                if (target == null) { log("no file found"); return@launch }
+                val realPath = target.optString("path", "")
+                val name = target.optString("server_filename", "")
+                val md5 = target.optString("md5", "")
+                log("target name=$name path=$realPath md5=$md5 size=${target.optLong("size")}")
 
-                if (path != null) {
-                    val realPath = path.replace("\\/", "/")
-                    // 3) 尝试 locatedownload by path（预览通道）
-                    val u1 = locatedownloadByPath(realPath, session.let { devId() }, cookie)
-                    log("locatedownloadByPath -> " + u1.take(400))
+                // 3) locatedownload by path（预览通道）
+                val dev = devId()
+                val u1 = locatedownloadByPath(realPath, dev, cookie)
+                log("A) locatedownloadByPath -> " + u1.take(300))
+
+                // 4) 再试：先把文件当 txt（如果本来就是 txt 就直接用）
+                val txtPath = if (realPath.endsWith(".txt")) realPath else realPath + ".txt"
+                if (txtPath != realPath) {
+                    val rn = rename(realPath, name + ".txt", "b2f1df70f4f57bda1cdf61771b9e5d5b", cookie)
+                    log("B) rename->.txt result=$rn")
+                    if (rn.isBlank()) {
+                        val u2 = locatedownloadByPath(txtPath, dev, cookie)
+                        log("B) locatedownload(txt) -> " + u2.take(300))
+                        // 改回原名
+                        val back = rename(txtPath, name, "b2f1df70f4f57bda1cdf61771b9e5d5b", cookie)
+                        log("B) rename back result=$back")
+                    }
                 }
             } catch (t: Throwable) {
                 log("EX: ${t.message}")
@@ -75,6 +99,34 @@ object Diag {
         Log.i(TAG, "templateVar raw=${t.take(200)}")
         return Regex("\"bdstoken\":\"([^\"]+)\"").find(t)?.groupValues?.get(1).orEmpty()
     }
+
+
+    private fun rename(path: String, newName: String, token: String, cookie: String): String {
+        val u = "$PAN/api/filemanager?opera=rename&async=2&onnest=fail" +
+            "&bdstoken=" + URLEncoder.encode(token, "UTF-8") +
+            "&channel=chunlei&web=1&app_id=250528&clienttype=0"
+        val fl = org.json.JSONArray().put(
+            org.json.JSONObject().put("path", path).put("newname", newName).put("isdir", 0)
+        )
+        val body = "filelist=" + URLEncoder.encode(fl.toString(), "UTF-8")
+        val t = post(u, body, cookie)
+        Log.i(TAG, "rename raw=${t.take(200)}")
+        return runCatching {
+            val j = org.json.JSONObject(t)
+            if (j.optInt("errno", -1) == 0) "" else j.toString()
+        }.getOrDefault("parse error: $t")
+    }
+
+    private fun post(url: String, body: String, cookie: String): String = runCatching {
+        val c = open(url, cookie, false).apply {
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        }
+        c.outputStream.use { it.write(body.toByteArray()) }
+        val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+        s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+    }.getOrElse { "EX: ${it.message}" }
 
     private fun locatedownloadByPath(path: String, dev: String, cookie: String): String {
         val rand = (1..40).map { "0123456789abcdef".random() }.joinToString("")
