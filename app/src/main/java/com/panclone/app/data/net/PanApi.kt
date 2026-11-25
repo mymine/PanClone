@@ -291,7 +291,11 @@ class PanApi(private val cookieProvider: () -> String) {
                 "web" to "1",
             ),
         )
-        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+        val resp = parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+        if (resp.errno != 0) {
+            android.util.Log.w("PanApi", "delete errno=${resp.errno} paths=$paths raw=" + text.take(500))
+        }
+        return resp
     }
 
     /** 创建分享 */
