@@ -293,6 +293,46 @@ class FilesViewModel : ViewModel() {
         }
     }
 
+    // ---------------- 详情 ----------------
+
+    private val _detail = MutableStateFlow<PanFile?>(null)
+    val detail: StateFlow<PanFile?> = _detail.asStateFlow()
+    fun openDetail(f: PanFile) { _detail.value = f }
+    fun closeDetail() { _detail.value = null }
+
+    // ---------------- 移动/复制目录选择 ----------------
+
+    data class DirPickUiState(
+        val visible: Boolean = false,
+        val copy: Boolean = false,
+        val files: List<PanFile> = emptyList(),
+    )
+
+    private val _dirPick = MutableStateFlow(DirPickUiState())
+    val dirPick: StateFlow<DirPickUiState> = _dirPick.asStateFlow()
+
+    fun openDirPicker(copy: Boolean, files: List<PanFile>) {
+        if (files.isEmpty()) return
+        _dirPick.value = DirPickUiState(true, copy, files)
+    }
+
+    fun closeDirPicker() { _dirPick.value = DirPickUiState() }
+
+    fun confirmDirPicker(dest: String) {
+        val s = _dirPick.value
+        if (!s.visible || s.files.isEmpty()) return
+        viewModelScope.launch {
+            when (val r = repo.moveOrCopy(s.files.map { it.path }, dest, s.copy)) {
+                is FileRepository.Result.Ok -> {
+                    toast(if (s.copy) "已复制" else "已移动")
+                    closeDirPicker()
+                    refresh()
+                }
+                is FileRepository.Result.Err -> toast(r.message)
+            }
+        }
+    }
+
     fun consumeMessage() { _state.value = _state.value.copy(message = "") }
 
     private fun toast(msg: String) { _state.value = _state.value.copy(message = msg) }

@@ -165,8 +165,7 @@ fun FilesScreen(
                                 else onOpenFile(f)
                             },
                             onLongClick = {
-                                if (f.isDirectory && !state.selectMode) actionTarget = f
-                                else if (!state.selectMode) vm.beginSelect(f)
+                                if (!state.selectMode) actionTarget = f
                             },
                             onMore = { actionTarget = f },
                         )
@@ -190,8 +189,7 @@ fun FilesScreen(
                                 else onOpenFile(f)
                             },
                             onLongClick = {
-                                if (f.isDirectory && !state.selectMode) actionTarget = f
-                                else if (!state.selectMode) vm.beginSelect(f)
+                                if (!state.selectMode) actionTarget = f
                             },
                         )
                     }
@@ -341,6 +339,8 @@ fun FilesScreen(
                     onDownload = { downloadAll(ctx, state.selectedFiles) },
                     onDelete = { deleteTargets = state.selectedFiles },
                     onShare = { vm.openShare(state.selectedFiles) },
+                    onCopy = { vm.openDirPicker(true, state.selectedFiles) },
+                    onMove = { vm.openDirPicker(false, state.selectedFiles) },
                 )
             }
         }
@@ -412,15 +412,34 @@ fun FilesScreen(
     }
 
     actionTarget?.let { f ->
-        Ios26ActionSheet(
-            title = f.name,
-            actions = listOfNotNull(
-                Ios26Action("下载") { actionTarget = null; downloadAll(ctx, listOf(f)) },
-                Ios26Action("分享") { actionTarget = null; vm.openShare(listOf(f)) },
-                Ios26Action("重命名") { actionTarget = null; renameTarget = f },
-                Ios26Action("删除", destructive = true) { actionTarget = null; deleteTargets = listOf(f) },
-            ),
+        FileActionSheet(
+            file = f,
+            thumbUrl = thumbUrlOf(f),
+            onOpenPreview = { actionTarget = null; if (f.isDirectory) vm.enter(f) else onOpenFile(f) },
+            onDownload = { actionTarget = null; downloadAll(ctx, listOf(f)) },
+            onShare = { actionTarget = null; vm.openShare(listOf(f)) },
+            onDetail = { actionTarget = null; vm.openDetail(f) },
+            onRename = { actionTarget = null; renameTarget = f },
+            onCopy = { actionTarget = null; vm.openDirPicker(true, listOf(f)) },
+            onMove = { actionTarget = null; vm.openDirPicker(false, listOf(f)) },
+            onDelete = { actionTarget = null; deleteTargets = listOf(f) },
+            onSelect = { actionTarget = null; vm.beginSelect(f) },
             onDismiss = { actionTarget = null },
+        )
+    }
+
+    val detailFile by vm.detail.collectAsState()
+    detailFile?.let { df ->
+        FileDetailDialog(file = df, thumbUrl = thumbUrlOf(df), onDismiss = { vm.closeDetail() })
+    }
+
+    val dirPickState by vm.dirPick.collectAsState()
+    if (dirPickState.visible) {
+        DirPickerDialog(
+            title = if (dirPickState.copy) "复制到" else "移动到",
+            count = dirPickState.files.size,
+            onDismiss = { vm.closeDirPicker() },
+            onPick = { dest -> vm.confirmDirPicker(dest) },
         )
     }
 }
@@ -627,6 +646,8 @@ private fun SelectToolbar(
     onDownload: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit,
+    onCopy: () -> Unit,
+    onMove: () -> Unit,
 ) {
     val colors = LocalAppColors.current
     Column(
@@ -664,6 +685,8 @@ private fun SelectToolbar(
         ) {
             BarAction("下载", onClick = onDownload)
             BarAction("分享", onClick = onShare)
+            BarAction("复制", onClick = onCopy)
+            BarAction("移动", onClick = onMove)
             BarAction("删除", danger = true, onClick = onDelete)
         }
     }

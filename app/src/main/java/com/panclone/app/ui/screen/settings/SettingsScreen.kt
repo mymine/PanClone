@@ -1,6 +1,7 @@
 package com.panclone.app.ui.screen.settings
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.panclone.app.App
+import com.panclone.app.R
 import com.panclone.app.data.model.ThemeMode
 import com.panclone.app.ui.ios.Ios26ActionSheet
 import com.panclone.app.ui.ios.Ios26Action
@@ -60,10 +64,24 @@ fun SettingsScreen(
     val colors = LocalAppColors.current
     val quota by vm.quota.collectAsState()
     val user by vm.user.collectAsState()
+    val vip by vm.vip.collectAsState()
     val session = App.instance.session
 
+    val nowSec = remember { System.currentTimeMillis() / 1000 }
+    val curVip = vip?.current
+    val vipActive = vip?.vipActive == true
+    val prevVip = vip?.previous
+    val vipDateText = when {
+        vipActive && curVip != null -> {
+            val df = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA)
+            "会员有效期至 " + df.format(java.util.Date(curVip.expiredTime * 1000))
+        }
+        prevVip != null && prevVip.expiredTime > 0 ->
+            "会员已过期 ${((nowSec - prevVip.expiredTime) / 86400L).coerceAtLeast(0L)} 天"
+        else -> "未开通会员"
+    }
+
     var themeMode by remember { mutableStateOf(session.themeMode) }
-    var threads by remember { mutableIntStateOf(session.downloadThreads) }
     var showThemeSheet by remember { mutableStateOf(false) }
 
     Column(
@@ -104,12 +122,23 @@ fun SettingsScreen(
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    user.baiduName.ifBlank { user.netdiskName.ifBlank { session.userName.ifBlank { "已登录" } } },
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        user.baiduName.ifBlank { user.netdiskName.ifBlank { session.userName.ifBlank { "已登录" } } },
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Image(
+                        painter = painterResource(if (vipActive) R.drawable.ic_svip1 else R.drawable.ic_svip0),
+                        contentDescription = if (vipActive) "会员" else "会员已过期",
+                        modifier = Modifier.height(15.dp),
+                        contentScale = ContentScale.FillHeight,
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(vipDateText, fontSize = 12.sp, color = colors.textSecondary)
                 Spacer(Modifier.height(3.dp))
                 Text(
                     if (quota.total > 0) "已用 ${formatSize(quota.used)} / ${formatSize(quota.total)}"
@@ -134,22 +163,6 @@ fun SettingsScreen(
                 },
                 showChevron = true,
             ) { showThemeSheet = true }
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        // 下载
-        GroupTitle("下载")
-        GroupCard {
-            SettingRow("下载线程", "$threads 线程", showChevron = false) {}
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Slider(
-                    value = threads.toFloat(),
-                    onValueChange = { threads = it.toInt().coerceIn(1, 1280) },
-                    onValueChangeFinished = { session.downloadThreads = threads },
-                    valueRange = 1f..1280f,
-                )
-            }
         }
 
     }

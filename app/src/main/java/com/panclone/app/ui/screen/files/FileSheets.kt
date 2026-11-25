@@ -1,0 +1,406 @@
+package com.panclone.app.ui.screen.files
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import com.panclone.app.App
+import com.panclone.app.data.model.PanFile
+import com.panclone.app.data.repo.FileRepository
+import com.panclone.app.ui.theme.LocalAppColors
+import com.panclone.app.util.formatSize
+import com.panclone.app.util.formatTime
+
+/**
+ * 现代化文件操作弹层（文件/文件夹通用）：信息区 + 4 列操作网格 + 取消。
+ */
+@Composable
+fun FileActionSheet(
+    file: PanFile,
+    thumbUrl: String?,
+    onOpenPreview: () -> Unit,
+    onDownload: () -> Unit,
+    onShare: () -> Unit,
+    onDetail: () -> Unit,
+    onRename: () -> Unit,
+    onCopy: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+    onSelect: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    data class Act(val label: String, val icon: ImageVector, val action: () -> Unit, val danger: Boolean = false)
+
+    val actions = buildList {
+        add(Act(if (file.isDirectory) "打开" else "预览", Icons.Default.OpenInNew, onOpenPreview))
+        if (!file.isDirectory) add(Act("下载", Icons.Default.Download, onDownload))
+        add(Act("分享", Icons.Default.Share, onShare))
+        add(Act("详情", Icons.Default.Info, onDetail))
+        add(Act("重命名", Icons.Default.Edit, onRename))
+        add(Act("复制", Icons.Default.ContentCopy, onCopy))
+        add(Act("移动", Icons.Default.DriveFileMove, onMove))
+        add(Act("多选", Icons.Default.DoneAll, onSelect))
+        add(Act("删除", Icons.Default.Delete, onDelete, danger = true))
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 14.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(colors.cardBackground)
+                    .padding(vertical = 6.dp),
+            ) {
+                // 信息区
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!file.isDirectory && isImageFile(file) && thumbUrl != null) {
+                        AsyncImage(
+                            model = thumbUrl,
+                            contentDescription = null,
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(id = iconResFor(file)),
+                            contentDescription = null,
+                            modifier = Modifier.size(38.dp),
+                            tint = Color.Unspecified,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            file.name,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            (if (file.isDirectory) "文件夹" else formatSize(file.size)) + " · " + formatTime(file.mtime),
+                            fontSize = 12.sp,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(0.5.dp)
+                        .background(colors.separator),
+                )
+                // 操作网格 4 列
+                actions.chunked(4).forEach { rowActions ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        rowActions.forEach { a ->
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable(a.action)
+                                    .padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (a.danger) colors.danger.copy(alpha = 0.12f) else colors.cardSecondary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        a.icon,
+                                        contentDescription = a.label,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = if (a.danger) colors.danger else colors.textPrimary,
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(a.label, fontSize = 11.sp, color = if (a.danger) colors.danger else colors.textPrimary)
+                            }
+                        }
+                        repeat(4 - rowActions.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                // 取消
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.cardSecondary)
+                        .clickable(onClick = onDismiss)
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("取消", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
+                }
+            }
+        }
+    }
+}
+
+/** 文件详情弹窗 */
+@Composable
+fun FileDetailDialog(
+    file: PanFile,
+    thumbUrl: String?,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .padding(horizontal = 40.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.cardBackground)
+                .padding(20.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                if (!file.isDirectory && isImageFile(file) && thumbUrl != null) {
+                    AsyncImage(
+                        model = thumbUrl,
+                        contentDescription = null,
+                        modifier = Modifier.size(88.dp).clip(RoundedCornerShape(14.dp)),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(id = iconResFor(file)),
+                        contentDescription = null,
+                        modifier = Modifier.size(64.dp),
+                        tint = Color.Unspecified,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                file.name,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            val type = if (file.isDirectory) "文件夹" else file.name.substringAfterLast('.', "").uppercase().ifBlank { "文件" }
+            val rows = listOf(
+                "类型" to type,
+                "大小" to (if (file.isDirectory) "-" else formatSize(file.size)),
+                "修改时间" to formatTime(file.mtime),
+                "位置" to file.path.substringBeforeLast('/').ifEmpty { "/" },
+                "MD5" to file.md5.ifBlank { "-" },
+                "fs_id" to file.fsId.toString(),
+            )
+            rows.forEach { (k, v) ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(k, fontSize = 13.sp, color = colors.textSecondary, modifier = Modifier.width(64.dp))
+                    Text(
+                        v,
+                        fontSize = 13.sp,
+                        color = colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.cardSecondary)
+                    .clickable(onClick = onDismiss)
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("知道了", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = colors.accent)
+            }
+        }
+    }
+}
+
+/** 目录选择器（移动/复制目标） */
+@Composable
+fun DirPickerDialog(
+    title: String,
+    count: Int,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val colors = LocalAppColors.current
+    val repo = remember { FileRepository(App.instance.api) }
+    var path by remember { mutableStateOf("/") }
+    var dirs by remember { mutableStateOf<List<PanFile>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(path) {
+        loading = true
+        val r = repo.list(path)
+        dirs = (r as? FileRepository.Result.Ok)?.data
+            ?.filter { it.isDirectory }
+            ?.sortedBy { it.name.lowercase() }
+            ?: emptyList()
+        loading = false
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .padding(horizontal = 14.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.cardBackground),
+        ) {
+            // 顶栏
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            if (path != "/") path = path.substringBeforeLast('/').ifEmpty { "/" } else onDismiss()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.textPrimary,
+                    )
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    Text(
+                        "已选 $count 项 · 当前位置 $path",
+                        fontSize = 12.sp,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    "选择此目录",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onPick(path) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .height(0.5.dp)
+                    .background(colors.separator),
+            )
+            LazyColumn(Modifier.fillMaxWidth().height(420.dp)) {
+                if (loading) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = colors.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(26.dp))
+                        }
+                    }
+                } else if (dirs.isEmpty()) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), contentAlignment = Alignment.Center) {
+                            Text("该目录下没有子文件夹", fontSize = 14.sp, color = colors.textSecondary)
+                        }
+                    }
+                }
+                items(dirs, key = { it.fsId }) { d ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { path = d.path }
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(id = iconResFor(d)),
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                            tint = Color.Unspecified,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            d.name,
+                            fontSize = 15.sp,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                item { Spacer(Modifier.height(12.dp)) }
+            }
+        }
+    }
+}

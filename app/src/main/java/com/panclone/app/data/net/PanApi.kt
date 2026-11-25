@@ -383,6 +383,29 @@ class PanApi(private val cookieProvider: () -> String) {
         return resp
     }
 
+    /**
+     * 会员信息（网页版抓包版）：/rest/2.0/membership/user?method=query
+     * current_product_v2=当前会员；previous_product=已过期会员（含 expired_time）。
+     */
+    suspend fun vipQuery(): VipQueryResponse {
+        val text = runCatching {
+            val u = "$BASE/rest/2.0/membership/user".toHttpUrl().newBuilder().apply {
+                addQueryParameter("method", "query")
+                addQueryParameter("clienttype", "0")
+                addQueryParameter("app_id", APP_ID)
+                addQueryParameter("web", "1")
+            }.build().toString()
+            client.newCall(
+                Request.Builder().url(u)
+                    .header("User-Agent", UA_WEB)
+                    .header("Cookie", auth())
+                    .get()
+                    .build()
+            ).execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+        return parse<VipQueryResponse>(text) ?: VipQueryResponse()
+    }
+
     suspend fun cancelShare(shareIds: List<Long>): SimpleResponse {
         val text = postQ(
             "/share/cancel",

@@ -66,6 +66,29 @@ data class ShareResponse(
     @SerialName("show_msg") val showMsg: String = "",
 )
 
+/** 会员产品（当前/历史） */
+@Serializable
+data class VipProduct(
+    @SerialName("cluster") val cluster: String = "",
+    @SerialName("detail_cluster") val detailCluster: String = "",
+    @SerialName("product_type") val productType: String = "",
+    @SerialName("start_time") val startTime: Long = 0,
+    @SerialName("expired_time") val expiredTime: Long = 0,
+)
+
+/** /rest/2.0/membership/user?method=query 响应 */
+@Serializable
+data class VipQueryResponse(
+    @SerialName("current_product_v2") val current: VipProduct? = null,
+    @SerialName("previous_product") val previous: VipProduct? = null,
+) {
+    /** 当前是否会员（未到期） */
+    val vipActive: Boolean
+        get() = current != null && current.productType.isNotBlank() &&
+            current.expiredTime > System.currentTimeMillis() / 1000
+    val isSvip: Boolean get() = vipActive && current?.detailCluster == "svip"
+}
+
 @Serializable
 data class SimpleResponse(
     @SerialName("errno") val errno: Int = -1,

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.panclone.app.App
 import com.panclone.app.data.model.QuotaResponse
 import com.panclone.app.data.model.UserInfoResponse
+import com.panclone.app.data.model.VipQueryResponse
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +19,9 @@ class SettingsViewModel : ViewModel() {
 
     private val _user = MutableStateFlow(UserInfoResponse())
     val user: StateFlow<UserInfoResponse> = _user.asStateFlow()
+
+    private val _vip = MutableStateFlow<VipQueryResponse?>(null)
+    val vip: StateFlow<VipQueryResponse?> = _vip.asStateFlow()
 
     /** 主题切换后需要一个状态变化让根 Composable 重组 */
     private val _themeTick = MutableStateFlow(0)
@@ -34,6 +38,7 @@ class SettingsViewModel : ViewModel() {
                 App.instance.session.userName = u.baiduName.ifBlank { u.netdiskName }
                 App.instance.session.avatarUrl = u.avatarUrl
             }
+            _vip.value = api.vipQuery()
         }
     }
 
