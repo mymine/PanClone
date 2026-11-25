@@ -143,7 +143,10 @@ class FilesViewModel : ViewModel() {
     fun share(files: List<PanFile>, withPassword: Boolean) {
         viewModelScope.launch {
             when (val r = repo.share(files.map { it.path }, withPassword)) {
-                is FileRepository.Result.Ok -> toast("链接：${r.data.first}${if (r.data.second.isNotBlank()) "  密码：${r.data.second}" else ""}")
+                is FileRepository.Result.Ok -> {
+                    com.panclone.app.ui.screen.share.recordShare(r.data.first, r.data.second)
+                    toast("已创建分享，可在分享页复制链接")
+                }
                 is FileRepository.Result.Err -> toast(r.message)
             }
         }

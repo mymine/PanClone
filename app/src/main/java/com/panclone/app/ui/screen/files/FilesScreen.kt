@@ -1,13 +1,14 @@
 package com.panclone.app.ui.screen.files
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
+import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,32 +21,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,20 +50,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.panclone.app.data.model.PanFile
+import com.panclone.app.ui.ios.Ios26Action
+import com.panclone.app.ui.ios.Ios26ActionSheet
+import com.panclone.app.ui.ios.Ios26AlertDialog
 import com.panclone.app.ui.theme.LocalAppColors
+import com.panclone.app.ui.theme.Radius
 import com.panclone.app.util.formatSize
 import com.panclone.app.util.formatTime
-import java.io.File
 
 /**
- * 网盘文件页：面包屑 + 搜索 + 排序 + 列表 + 多选操作栏。
+ * 文件页：iOS「文件」App 风格。
+ * 大标题 + 搜索 + 分组卡片列表 + 长按多选；点击行右侧箭头进入。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FilesScreen(
     onOpenFile: (PanFile) -> Unit,
@@ -81,198 +84,249 @@ fun FilesScreen(
     val ctx = LocalContext.current
 
     var showCreate by remember { mutableStateOf(false) }
-    var showRename by remember { mutableStateOf<PanFile?>(null) }
-    var showDelete by remember { mutableStateOf(false) }
-    var showSearch by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<PanFile?>(null) }
+    var deleteTargets by remember { mutableStateOf<List<PanFile>>(emptyList()) }
     var showSort by remember { mutableStateOf(false) }
+    var actionTarget by remember { mutableStateOf<PanFile?>(null) }
+    var showSearch by remember { mutableStateOf(false) }
     var searchKey by remember { mutableStateOf("") }
-    var menuFor by remember { mutableStateOf<PanFile?>(null) }
 
     LaunchedEffect(state.message) {
         if (state.message.isNotBlank()) {
-            android.widget.Toast.makeText(ctx, state.message, android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, state.message, Toast.LENGTH_SHORT).show()
             vm.consumeMessage()
         }
     }
 
     Column(Modifier.fillMaxSize()) {
-        // 顶栏
+        // ---- 大标题栏 ----
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    if (state.selecting) "已选择 ${state.selected.size} 项" else breadcrumbTitle(state.path),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!state.selecting && state.path != "/") {
+                if (state.selecting) {
                     Text(
-                        state.path,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
+                        "已选择 ${state.selected.size} 项",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.accent,
+                    )
+                } else {
+                    Text(
+                        if (state.path == "/") "我的网盘" else breadcrumbTitle(state.path),
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (!state.selecting) {
-                IconButton(onClick = { showSearch = !showSearch; if (!showSearch) vm.refresh() }) {
-                    Icon(Icons.Default.Search, "搜索", tint = colors.textPrimary)
-                }
-                IconButton(onClick = { showSort = true }) {
-                    Icon(Icons.Default.Sort, "排序", tint = colors.textPrimary)
-                }
+            if (state.selecting) {
+                Text(
+                    "完成",
+                    color = colors.accent,
+                    fontSize = 17.sp,
+                    modifier = Modifier
+                        .clickable { vm.cancelSelect() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                )
             } else {
-                TextButton(onClick = { vm.cancelSelect() }) { Text("取消") }
+                CircleIconButton(Icons.Default.Search) { showSearch = !showSearch }
+                Spacer(Modifier.width(8.dp))
+                CircleIconButton(Icons.Default.Sort) { showSort = true }
             }
         }
 
-        AnimatedVisibility(showSearch) {
-            OutlinedTextField(
+        if (showSearch && !state.selecting) {
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.OutlinedTextField(
                 value = searchKey,
-                onValueChange = { searchKey = it; if (it.length > 1) vm.search(it) },
-                placeholder = { Text("搜索当前目录及子目录") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                onValueChange = {
+                    searchKey = it
+                    if (it.length > 1) vm.search(it) else if (it.isEmpty()) vm.refresh()
+                },
+                placeholder = { Text("搜索文件") },
                 singleLine = true,
+                shape = RoundedCornerShape(Radius.chip),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             )
         }
 
-        // 快捷操作
-        if (!state.selecting) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                QuickAction("新建文件夹", Icons.Default.CreateNewFolder) { showCreate = true }
-                QuickAction("上传", Icons.Default.UploadFile) { pickFiles(ctx) { uris -> uploadTo(ctx, uris, state.path) } }
-                QuickAction("刷新", Icons.Default.Download, tint = colors.textSecondary) { vm.refresh() }
-            }
-        }
+        Spacer(Modifier.height(14.dp))
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        // ---- 列表 ----
+        Box(Modifier.weight(1f)) {
             when {
-                state.loading -> LoadingHint()
-                state.error.isNotBlank() -> ErrorHint(state.error) { vm.refresh() }
-                state.items.isEmpty() -> EmptyHint()
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(state.items, key = { it.fsId }) { file ->
-                        FileRow(
-                            file = file,
-                            selected = file.fsId in state.selected,
-                            selecting = state.selecting,
-                            onClick = {
-                                when {
-                                    state.selecting -> vm.toggleSelect(file)
-                                    file.isDirectory -> vm.enter(file)
-                                    else -> onOpenFile(file)
-                                }
-                            },
-                            onLongClick = { if (!state.selecting) vm.beginSelect(file) },
-                            onMore = { menuFor = file },
-                        )
-                    }
-                    item { Spacer(Modifier.height(120.dp)) }
+                state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = colors.accent, strokeWidth = 2.5.dp)
                 }
-            }
-        }
-
-        // 多选操作栏
-        AnimatedVisibility(state.selecting) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colors.cardBackground)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                val sel = vm.selectedFiles()
-                TextButton(onClick = { vm.delete(sel) }) { Icon(Icons.Default.Delete, null, tint = colors.danger) }
-                TextButton(onClick = { vm.share(sel, false) }) { Icon(Icons.Default.Share, null, tint = colors.accent) }
-                TextButton(onClick = { downloadAll(ctx, sel) }) { Icon(Icons.Default.Download, null, tint = colors.accent) }
-            }
-        }
-    }
-
-    // 弹窗
-    if (showCreate) {
-        InputDialog("新建文件夹", "", "取消", "创建", onDismiss = { showCreate = false }) { name ->
-            vm.createFolder(name); showCreate = false
-        }
-    }
-    showRename?.let { file ->
-        InputDialog("重命名", file.name, "取消", "确定", onDismiss = { showRename = null }) { name ->
-            vm.rename(file, name); showRename = null
-        }
-    }
-    if (showDelete) {
-        AlertDialog(
-            onDismissRequest = { showDelete = false },
-            title = { Text("删除") },
-            text = { Text("确定删除选中的文件？此操作不可恢复。") },
-            confirmButton = {
-                TextButton(onClick = { vm.delete(vm.selectedFiles()); showDelete = false }) { Text("删除") }
-            },
-            dismissButton = { TextButton(onClick = { showDelete = false }) { Text("取消") } },
-        )
-    }
-    if (showSort) {
-        AlertDialog(
-            onDismissRequest = { showSort = false },
-            title = { Text("排序方式") },
-            text = {
-                Column {
-                    SortField.entries.forEach { f ->
-                        TextButton(onClick = { vm.setSort(f); showSort = false }) {
-                            Text(
-                                f.label + if (state.sortField == f) (if (state.sortDesc) " ↓" else " ↑") else "",
-                            )
+                state.error.isNotBlank() -> ErrorView(state.error) { vm.refresh() }
+                state.items.isEmpty() -> EmptyView()
+                else -> {
+                    val dirs = state.items.filter { it.isDirectory }
+                    val files = state.items.filterNot { it.isDirectory }
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        if (dirs.isNotEmpty()) {
+                            item { SectionHeader("文件夹") }
+                            itemsIndexed(dirs, key = { _, f -> f.fsId }) { i, f ->
+                                FileRow(
+                                    file = f,
+                                    selected = f.fsId in state.selected,
+                                    selecting = state.selecting,
+                                    isFirst = i == 0,
+                                    isLast = i == dirs.lastIndex,
+                                    onClick = {
+                                        if (state.selecting) vm.toggleSelect(f) else vm.enter(f)
+                                    },
+                                    onLongClick = { if (!state.selecting) vm.beginSelect(f) },
+                                    onMore = { actionTarget = f },
+                                )
+                            }
                         }
+                        if (files.isNotEmpty()) {
+                            item { SectionHeader("文件") }
+                            itemsIndexed(files, key = { _, f -> f.fsId }) { i, f ->
+                                FileRow(
+                                    file = f,
+                                    selected = f.fsId in state.selected,
+                                    selecting = state.selecting,
+                                    isFirst = i == 0,
+                                    isLast = i == files.lastIndex,
+                                    onClick = {
+                                        if (state.selecting) vm.toggleSelect(f) else onOpenFile(f)
+                                    },
+                                    onLongClick = { if (!state.selecting) vm.beginSelect(f) },
+                                    onMore = { actionTarget = f },
+                                )
+                            }
+                        }
+                        item { Spacer(Modifier.height(120.dp)) }
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showSort = false }) { Text("关闭") } },
+            }
+
+            // 多选底部操作条
+            if (state.selecting) {
+                Row(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radius.card))
+                        .background(colors.cardBackground)
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    val sel = vm.selectedFiles()
+                    BarAction("下载") { downloadAll(ctx, sel) }
+                    BarAction("分享") { vm.share(sel, false) }
+                    BarAction("重命名") { if (sel.size == 1) renameTarget = sel.first() }
+                    BarAction("删除", danger = true) { deleteTargets = sel }
+                }
+            }
+        }
+    }
+
+    // ---- 弹窗（iOS 26）----
+    if (showCreate) {
+        var name by remember { mutableStateOf("") }
+        Ios26AlertDialog(
+            title = "新建文件夹",
+            confirmText = "创建",
+            onConfirm = { if (name.isNotBlank()) { vm.createFolder(name.trim()); showCreate = false } },
+            onDismiss = { showCreate = false },
+        ) {
+            androidx.compose.material3.OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                placeholder = { Text("文件夹名称") },
+                singleLine = true,
+                shape = RoundedCornerShape(Radius.chip),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    renameTarget?.let { f ->
+        var name by remember(f) { mutableStateOf(f.name) }
+        Ios26AlertDialog(
+            title = "重命名",
+            confirmText = "确定",
+            onConfirm = { if (name.isNotBlank()) { vm.rename(f, name.trim()); renameTarget = null } },
+            onDismiss = { renameTarget = null },
+        ) {
+            androidx.compose.material3.OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                shape = RoundedCornerShape(Radius.chip),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    if (deleteTargets.isNotEmpty()) {
+        Ios26AlertDialog(
+            title = "删除 ${deleteTargets.size} 个项目？",
+            message = "此操作不可撤销。",
+            confirmText = "删除",
+            destructive = true,
+            onConfirm = { vm.delete(deleteTargets); deleteTargets = emptyList() },
+            onDismiss = { deleteTargets = emptyList() },
         )
     }
 
-    // 单项更多菜单
-    menuFor?.let { file ->
-        AlertDialog(
-            onDismissRequest = { menuFor = null },
-            title = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column {
-                    MenuRow("下载") { menuFor = null; downloadOne(ctx, file) }
-                    MenuRow("分享") { menuFor = null; vm.share(listOf(file), false) }
-                    MenuRow("重命名") { menuFor = null; showRename = file }
-                    MenuRow("删除") { menuFor = null; vm.beginSelect(file); showDelete = true }
-                }
+    if (showSort) {
+        Ios26ActionSheet(
+            title = "排序方式",
+            actions = SortField.entries.map { f ->
+                Ios26Action(
+                    f.label + if (state.sortField == f) (if (state.sortDesc) " ↓" else " ↑") else "",
+                ) { vm.setSort(f); showSort = false }
             },
-            confirmButton = { TextButton(onClick = { menuFor = null }) { Text("取消") } },
+            onDismiss = { showSort = false },
+        )
+    }
+
+    actionTarget?.let { f ->
+        Ios26ActionSheet(
+            title = f.name,
+            actions = listOfNotNull(
+                Ios26Action("下载") { actionTarget = null; downloadAll(ctx, listOf(f)) },
+                Ios26Action("分享") { actionTarget = null; vm.share(listOf(f), false) },
+                Ios26Action("重命名") { actionTarget = null; renameTarget = f },
+                Ios26Action("删除", destructive = true) { actionTarget = null; deleteTargets = listOf(f) },
+            ),
+            onDismiss = { actionTarget = null },
         )
     }
 }
 
 @Composable
-private fun QuickAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
+private fun CircleIconButton(icon: ImageVector, onClick: () -> Unit) {
     val colors = LocalAppColors.current
-    Row(
+    Box(
         Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .size(34.dp)
+            .clip(CircleShape)
             .background(colors.cardBackground)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = tint ?: colors.accent, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+        Icon(icon, null, tint = colors.accent, modifier = Modifier.size(18.dp))
     }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text,
+        fontSize = 13.sp,
+        color = LocalAppColors.current.textSecondary,
+        modifier = Modifier.padding(start = 32.dp, top = 6.dp, bottom = 6.dp),
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -281,63 +335,167 @@ private fun FileRow(
     file: PanFile,
     selected: Boolean,
     selecting: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMore: () -> Unit,
 ) {
     val colors = LocalAppColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
+        label = "rowPress",
+    )
+
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (selected) colors.accent.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp)
+            .height(58.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(
+                RoundedCornerShape(
+                    topStart = if (isFirst) Radius.card else 0.dp,
+                    topEnd = if (isFirst) Radius.card else 0.dp,
+                    bottomStart = if (isLast) Radius.card else 0.dp,
+                    bottomEnd = if (isLast) Radius.card else 0.dp,
+                ),
+            )
+            .background(
+                when {
+                    selected -> colors.accent.copy(alpha = 0.12f)
+                    pressed -> colors.press
+                    else -> colors.cardBackground
+                },
+            )
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = iconFor(file),
-            contentDescription = null,
-            tint = if (file.isDirectory) colors.accent else colors.textSecondary,
-            modifier = Modifier.size(26.dp),
-        )
-        Spacer(Modifier.width(14.dp))
+        // 图标
+        Box(
+            Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                iconFor(file),
+                contentDescription = null,
+                tint = if (file.isDirectory) colors.accent else colors.textSecondary,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+
         Column(Modifier.weight(1f)) {
             Text(
                 file.name,
-                style = MaterialTheme.typography.bodyLarge,
+                fontSize = 16.sp,
                 color = colors.textPrimary,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (file.isDirectory) "文件夹" else formatSize(file.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-                Text("  ·  ", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                Text(
-                    formatTime(file.mtime),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textSecondary,
-                )
-            }
+            Text(
+                if (file.isDirectory) formatTime(file.mtime)
+                else "${formatSize(file.size)} · ${formatTime(file.mtime)}",
+                fontSize = 12.sp,
+                color = colors.textSecondary,
+                maxLines = 1,
+            )
         }
-        if (!selecting) {
-            IconButton(onClick = onMore) {
-                Icon(Icons.Default.MoreVert, "更多", tint = colors.textSecondary, modifier = Modifier.size(20.dp))
+
+        if (selecting) {
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) colors.accent else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        Icons.Default.Check,
+                        null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        } else if (file.isDirectory) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                null,
+                tint = colors.textTertiary,
+                modifier = Modifier.size(18.dp),
+            )
+        } else {
+            Box(Modifier.size(30.dp).clickable(onClick = onMore), contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = "更多",
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }
 }
 
-fun iconFor(file: PanFile): androidx.compose.ui.graphics.vector.ImageVector = when {
-    file.isDirectory -> Icons.Default.Folder
-    file.category == 3 || file.name.hasExt("mp4", "mkv", "avi", "mov", "flv", "ts", "webm") -> Icons.Default.Movie
-    file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic") -> Icons.Default.Image
-    file.category == 4 || file.name.hasExt("mp3", "flac", "aac", "wav", "m4a", "ogg") -> Icons.Default.AudioFile
-    file.name.hasExt("pdf") -> Icons.Default.PictureAsPdf
-    else -> Icons.AutoMirrored.Filled.InsertDriveFile
+@Composable
+private fun BarAction(label: String, danger: Boolean = false, onClick: () -> Unit) {
+    val colors = LocalAppColors.current
+    Text(
+        label,
+        fontSize = 15.sp,
+        color = if (danger) colors.danger else colors.accent,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun EmptyView() {
+    Column(
+        Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("空空如也", fontSize = 17.sp, color = LocalAppColors.current.textSecondary)
+        Spacer(Modifier.height(6.dp))
+        Text("点右上角上传文件试试", fontSize = 13.sp, color = LocalAppColors.current.textTertiary)
+    }
+}
+
+@Composable
+private fun ErrorView(msg: String, onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(msg, color = LocalAppColors.current.danger, fontSize = 15.sp)
+        Spacer(Modifier.height(12.dp))
+        Text("重试", color = LocalAppColors.current.accent, modifier = Modifier.clickable(onClick = onRetry))
+    }
+}
+
+fun iconFor(file: PanFile): ImageVector = when {
+    file.isDirectory -> Icons.Outlined.Folder
+    file.category == 3 || file.name.hasExt("mp4", "mkv", "avi", "mov", "flv", "ts", "webm") -> Icons.Outlined.Movie
+    file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic") -> Icons.Outlined.Image
+    file.category == 4 || file.name.hasExt("mp3", "flac", "aac", "wav", "m4a", "ogg") -> Icons.Outlined.AudioFile
+    file.name.hasExt("pdf") -> Icons.Outlined.PictureAsPdf
+    file.name.hasExt("txt", "md", "json", "xml", "log", "csv") -> Icons.Outlined.Description
+    else -> Icons.Outlined.Description
 }
 
 fun String.hasExt(vararg exts: String): Boolean =
@@ -346,110 +504,20 @@ fun String.hasExt(vararg exts: String): Boolean =
 fun breadcrumbTitle(path: String): String =
     if (path == "/") "我的网盘" else path.substringAfterLast('/').ifBlank { "我的网盘" }
 
-@Composable
-private fun LoadingHint() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    androidx.compose.material3.CircularProgressIndicator()
-}
-
-@Composable
-private fun EmptyHint() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    Text("这里什么都没有", color = LocalAppColors.current.textSecondary)
-}
-
-@Composable
-private fun ErrorHint(msg: String, onRetry: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(msg, color = LocalAppColors.current.danger)
-        Spacer(Modifier.height(12.dp))
-        TextButton(onClick = onRetry) { Text("重试") }
-    }
-}
-
-@Composable
-private fun MenuRow(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(label, modifier = Modifier.fillMaxWidth(), color = LocalAppColors.current.textPrimary)
-    }
-}
-
-@Composable
-fun InputDialog(
-    title: String,
-    initial: String,
-    cancel: String,
-    confirm: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var text by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-        confirmButton = { TextButton(onClick = { if (text.isNotBlank()) onConfirm(text.trim()) }) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(cancel) } },
-    )
-}
-
-// ---------- 系统交互 ----------
-
-private fun pickFiles(ctx: Context, onPicked: (List<Uri>) -> Unit) {
-    // 系统文件选择器，用 ActivityResultContracts 需要 Activity 作用域，
-    // 这里退化为一次性的 ACTION_OPEN_DOCUMENT，选择结果由系统回调给 Activity（见 MainActivity）。
-    PendingPicker.attach(onPicked)
-    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-        type = "*/*"
-        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        addCategory(Intent.CATEGORY_OPENABLE)
-    }
-    ctx.startActivity(intent)
-}
-
-private fun uploadTo(ctx: Context, uris: List<Uri>, remoteDir: String) {
+private fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {
     val app = ctx.applicationContext as com.panclone.app.App
-    uris.forEach { uri ->
-        val tmp = copyToTemp(ctx, uri) ?: return@forEach
-        val t = app.transfers.addUpload(tmp, remoteDir)
+    val dir = app.session.downloadDir.ifBlank {
+        java.io.File(ctx.getExternalFilesDir(null), "downloads").absolutePath
+    }
+    files.filterNot { it.isDirectory }.forEach { f ->
+        val t = app.transfers.addDownload(f.name, f.path, f.fsId, f.size, java.io.File(dir))
         app.transfers.start(t.id)
     }
-    android.widget.Toast.makeText(ctx, "已加入上传队列（${uris.size} 个文件）", android.widget.Toast.LENGTH_SHORT).show()
+    Toast.makeText(ctx, "已加入下载队列", Toast.LENGTH_SHORT).show()
 }
 
-private fun copyToTemp(ctx: Context, uri: Uri): File? = runCatching {
-    val name = uri.lastPathSegment?.substringAfterLast('/') ?: "upload_${System.currentTimeMillis()}"
-    val out = File(ctx.cacheDir, name)
-    ctx.contentResolver.openInputStream(uri)?.use { input ->
-        out.outputStream().use { input.copyTo(it) }
-    }
-    out
-}.getOrNull()
-
-/** 一次性的选择回调持有者 */
 object PendingPicker {
-    private var callback: ((List<Uri>) -> Unit)? = null
-    fun attach(cb: (List<Uri>) -> Unit) { callback = cb }
-    fun deliver(uris: List<Uri>) { callback?.invoke(uris); callback = null }
-}
-
-private fun downloadOne(ctx: Context, file: PanFile) {
-    val app = ctx.applicationContext as com.panclone.app.App
-    val dir = app.session.downloadDir.ifBlank { File(ctx.getExternalFilesDir(null), "downloads").absolutePath }
-    val task = app.transfers.addDownload(file.name, file.path, file.fsId, file.size, File(dir))
-    app.transfers.start(task.id)
-    android.widget.Toast.makeText(ctx, "已加入下载：${file.name}", android.widget.Toast.LENGTH_SHORT).show()
-}
-
-private fun downloadAll(ctx: Context, files: List<PanFile>) {
-    files.filterNot { it.isDirectory }.forEach { downloadOne(ctx, it) }
+    private var callback: ((List<android.net.Uri>) -> Unit)? = null
+    fun attach(cb: (List<android.net.Uri>) -> Unit) { callback = cb }
+    fun deliver(uris: List<android.net.Uri>) { callback?.invoke(uris); callback = null }
 }
