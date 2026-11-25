@@ -34,7 +34,8 @@ import com.panclone.app.ui.theme.LocalPageBackdrop
 
 private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW }
 
-private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp")
+private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
+private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
 
 // 分享合并进文件页长按操作，底栏只留三项
 private val navItems = listOf(
@@ -77,9 +78,12 @@ fun AppRoot(
                             when (tab) {
                                 0 -> FilesScreen(
                                     onOpenFile = { file ->
-                                        current = file
-                                        screen = if (file.name.substringAfterLast('.', "").lowercase() in VIDEO_EXTS)
-                                            Screen.PLAYER else Screen.PREVIEW
+                                        val ext = file.name.substringAfterLast('.', "").lowercase()
+                                        when {
+                                            ext in VIDEO_EXTS -> { current = file; screen = Screen.PLAYER }
+                                            ext in IMAGE_EXTS -> { current = file; screen = Screen.PREVIEW }
+                                            else -> { /* 其它类型不预览 */ }
+                                        }
                                     },
                                     onLogout = { screen = Screen.LOGIN },
                                 )

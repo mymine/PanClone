@@ -73,7 +73,7 @@ fun TransferScreen() {
                 .background(colors.cardSecondary)
                 .padding(2.dp),
         ) {
-            listOf("下载", "上传", "已完成").forEachIndexed { i, label ->
+            listOf("下载", "上传").forEachIndexed { i, label ->
                 val selected = tab == i
                 Box(
                     Modifier
@@ -98,8 +98,7 @@ fun TransferScreen() {
 
         val list = when (tab) {
             0 -> downloading
-            1 -> uploading
-            else -> finished
+            else -> uploading
         }
 
         if (list.isEmpty()) {

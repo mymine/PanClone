@@ -10,66 +10,93 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class SortField(val apiValue: String, val label: String) {
-    NAME("name", "名称"),
-    TIME("time", "时间"),
-    SIZE("size", "大小"),
-    TYPE("type", "类型"),
+enum class SortField(val label: String) {
+    NAME("名称"),
+    TIME("时间"),
+    SIZE("大小"),
+    TYPE("类型"),
 }
+
+enum class ViewMode { LIST, GRID }
+
+/** 目录栈的一层 */
+data class Crumb(val path: String, val name: String)
 
 data class FilesUiState(
     val path: String = "/",
+    val crumbs: List<Crumb> = listOf(Crumb("/", "全部文件")),
     val items: List<PanFile> = emptyList(),
     val loading: Boolean = false,
     val refreshing: Boolean = false,
     val error: String = "",
-    val sortField: SortField = SortField.NAME,
-    val sortDesc: Boolean = false,
-    val selecting: Boolean = false,
+    val empty: Boolean = false,
+    // 排序 / 视图
+    val sortBy: SortField = SortField.NAME,
+    val sortAsc: Boolean = true,
+    val viewMode: ViewMode = ViewMode.LIST,
+    // 搜索
+    val searching: Boolean = false,
+    val keyword: String = "",
+    // 多选
+    val selectMode: Boolean = false,
     val selected: Set<Long> = emptySet(),
     val authFailed: Boolean = false,
     val message: String = "",
-)
+) {
+    val selectedFiles: List<PanFile> get() = items.filter { it.fsId in selected }
+    val allSelected: Boolean get() = items.isNotEmpty() && selected.size == items.size
+}
 
 class FilesViewModel : ViewModel() {
     private val repo = FileRepository(App.instance.api)
+    private val session = App.instance.session
 
-    private val _state = MutableStateFlow(FilesUiState())
+    private val _state = MutableStateFlow(
+        FilesUiState(sortBy = FileRepository.parseSort(session.sortPref), sortAsc = session.sortAsc)
+    )
     val state: StateFlow<FilesUiState> = _state.asStateFlow()
 
     init { load("/") }
 
+    // ---------------- 加载 ----------------
+
     fun load(path: String, refresh: Boolean = false) {
-        _state.value = _state.value.copy(
+        val s = _state.value
+        _state.value = s.copy(
+            path = path,
+            crumbs = buildCrumbs(path),
             loading = !refresh,
             refreshing = refresh,
             error = "",
-            path = path,
-            selecting = false,
-            selected = emptySet(),
+            empty = false,
+            selectingReset(),
         )
         viewModelScope.launch {
-            val s = _state.value
-            when (val r = repo.list(path, order = s.sortField.apiValue, desc = s.sortDesc)) {
+            val cur = _state.value
+            val r = repo.list(path, order = mapOrder(cur.sortBy), desc = !cur.sortAsc)
+            when (r) {
                 is FileRepository.Result.Ok -> {
-                    // 目录优先，再按当前排序
-                    val sorted = r.data.sortedWith(
-                        compareByDescending<PanFile> { it.isDirectory }
+                    val sorted = sortItems(r.data, cur.sortBy, cur.sortAsc)
+                    _state.value = _state.value.copy(
+                        items = sorted, loading = false, refreshing = false,
+                        empty = sorted.isEmpty(),
                     )
-                    _state.value = _state.value.copy(items = sorted, loading = false, refreshing = false)
                 }
                 is FileRepository.Result.Err -> _state.value = _state.value.copy(
-                    loading = false, refreshing = false,
-                    error = r.message, authFailed = r.authFailed,
+                    loading = false, refreshing = false, error = r.message, authFailed = r.authFailed,
                 )
             }
         }
     }
 
-    fun refresh() = load(_state.value.path, refresh = true)
+    fun refresh() {
+        val s = _state.value
+        if (s.searching && s.keyword.isNotBlank()) search(s.keyword) else load(s.path, refresh = true)
+    }
 
-    fun enter(file: PanFile) {
-        if (file.isDirectory) load(file.path)
+    fun enter(dir: PanFile) {
+        if (!dir.isDirectory) return
+        load(dir.path)
     }
 
     fun goUp() {
@@ -78,31 +105,77 @@ class FilesViewModel : ViewModel() {
         load(p.substringBeforeLast('/').ifEmpty { "/" })
     }
 
+    fun jumpTo(path: String) = load(path)
+
+    // ---------------- 排序 / 视图 ----------------
+
     fun setSort(field: SortField) {
         val s = _state.value
-        val desc = if (s.sortField == field) !s.sortDesc else false
-        _state.value = s.copy(sortField = field, sortDesc = desc)
-        load(s.path)
+        val asc = if (s.sortBy == field) !s.sortAsc else true
+        _state.value = s.copy(sortBy = field, sortAsc = asc)
+        session.sortPref = field.name
+        session.sortAsc = asc
+        if (s.searching) {
+            _state.value = _state.value.copy(items = sortItems(s.items, field, asc))
+        } else {
+            // 保持目录在前，本地重排即可，不必重拉
+            _state.value = _state.value.copy(items = sortItems(s.items, field, asc))
+        }
     }
 
+    fun toggleView() {
+        val s = _state.value
+        val next = if (s.viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
+        _state.value = s.copy(viewMode = next)
+        session.viewMode = next.name
+    }
+
+    // ---------------- 搜索 ----------------
+
+    fun setSearching(on: Boolean) {
+        _state.value = _state.value.copy(searching = on, keyword = if (on) _state.value.keyword else "")
+        if (!on) load(_state.value.path)
+    }
+
+    fun search(key: String) {
+        _state.value = _state.value.copy(keyword = key, searching = true, loading = true, error = "")
+        if (key.isBlank()) { load(_state.value.path); return }
+        viewModelScope.launch {
+            when (val r = repo.search(key, _state.value.path)) {
+                is FileRepository.Result.Ok -> {
+                    val s = _state.value
+                    _state.value = s.copy(
+                        items = sortItems(r.data, s.sortBy, s.sortAsc),
+                        loading = false, empty = r.data.isEmpty(),
+                    )
+                }
+                is FileRepository.Result.Err -> _state.value = _state.value.copy(loading = false, error = r.message)
+            }
+        }
+    }
+
+    // ---------------- 多选 ----------------
+
     fun beginSelect(file: PanFile) {
-        _state.value = _state.value.copy(selecting = true, selected = setOf(file.fsId))
+        _state.value = _state.value.copy(selectMode = true, selected = setOf(file.fsId))
     }
 
     fun toggleSelect(file: PanFile) {
         val s = _state.value
         val next = if (file.fsId in s.selected) s.selected - file.fsId else s.selected + file.fsId
-        _state.value = s.copy(selected = next, selecting = next.isNotEmpty())
+        _state.value = s.copy(selected = next, selectMode = next.isNotEmpty())
+    }
+
+    fun selectAll() {
+        val s = _state.value
+        _state.value = s.copy(selected = if (s.allSelected) emptySet() else s.items.map { it.fsId }.toSet())
     }
 
     fun cancelSelect() {
-        _state.value = _state.value.copy(selecting = false, selected = emptySet())
+        _state.value = _state.value.copy(selectMode = false, selected = emptySet())
     }
 
-    fun selectedFiles(): List<PanFile> {
-        val s = _state.value
-        return s.items.filter { it.fsId in s.selected }
-    }
+    // ---------------- 操作 ----------------
 
     fun createFolder(name: String) {
         viewModelScope.launch {
@@ -143,22 +216,8 @@ class FilesViewModel : ViewModel() {
     fun share(files: List<PanFile>, withPassword: Boolean) {
         viewModelScope.launch {
             when (val r = repo.share(files.map { it.path }, withPassword)) {
-                is FileRepository.Result.Ok -> {
-                    com.panclone.app.ui.screen.share.recordShare(r.data.first, r.data.second)
-                    toast("已创建分享，可在分享页复制链接")
-                }
+                is FileRepository.Result.Ok -> toast("已创建分享，可在分享页复制")
                 is FileRepository.Result.Err -> toast(r.message)
-            }
-        }
-    }
-
-    fun search(key: String) {
-        if (key.isBlank()) { refresh(); return }
-        _state.value = _state.value.copy(loading = true, error = "")
-        viewModelScope.launch {
-            when (val r = repo.search(key, _state.value.path)) {
-                is FileRepository.Result.Ok -> _state.value = _state.value.copy(items = r.data, loading = false)
-                is FileRepository.Result.Err -> _state.value = _state.value.copy(loading = false, error = r.message)
             }
         }
     }
@@ -166,4 +225,44 @@ class FilesViewModel : ViewModel() {
     fun consumeMessage() { _state.value = _state.value.copy(message = "") }
 
     private fun toast(msg: String) { _state.value = _state.value.copy(message = msg) }
+
+    // ---------------- 内部 ----------------
+
+    private fun FilesUiState.selectingReset(): FilesUiState =
+        copy(selectMode = false, selected = emptySet())
+
+    private fun buildCrumbs(path: String): List<Crumb> {
+        val out = mutableListOf(Crumb("/", "全部文件"))
+        if (path == "/") return out
+        var acc = ""
+        path.trim('/').split('/').forEach { seg ->
+            if (seg.isNotBlank()) {
+                acc += "/$seg"
+                out.add(Crumb(acc, seg))
+            }
+        }
+        return out
+    }
+
+    private fun mapOrder(f: SortField): String = when (f) {
+        SortField.NAME -> "name"
+        SortField.TIME -> "time"
+        SortField.SIZE -> "size"
+        SortField.TYPE -> "type"
+    }
+
+    /** 目录永远在前，其余按字段排序 */
+    private fun sortItems(list: List<PanFile>, field: SortField, asc: Boolean): List<PanFile> {
+        val dirs = list.filter { it.isDirectory }
+        val files = list.filterNot { it.isDirectory }
+        val cmp = when (field) {
+            SortField.NAME -> compareBy<PanFile> { it.name.lowercase() }
+            SortField.TIME -> compareBy { it.mtime }
+            SortField.SIZE -> compareBy { it.size }
+            SortField.TYPE -> compareBy { it.name.substringAfterLast('.', "").lowercase() }
+        }
+        val d = if (asc) dirs.sortedWith(cmp) else dirs.sortedWith(cmp.reversed())
+        val f = if (asc) files.sortedWith(cmp) else files.sortedWith(cmp.reversed())
+        return d + f
+    }
 }

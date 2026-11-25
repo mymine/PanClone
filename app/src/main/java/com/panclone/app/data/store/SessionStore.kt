@@ -69,6 +69,21 @@ class SessionStore(context: Context) {
         get() = prefs.getInt("threads", 4)
         set(v) = prefs.edit().putInt("threads", v.coerceIn(1, 16)).apply()
 
+
+    /** 文件页排序偏好 */
+    var sortPref: String
+        get() = prefs.getString("sort_pref", "NAME").orEmpty()
+        set(v) = prefs.edit().putString("sort_pref", v).apply()
+
+    var sortAsc: Boolean
+        get() = prefs.getBoolean("sort_asc", true)
+        set(v) = prefs.edit().putBoolean("sort_asc", v).apply()
+
+    /** 文件页视图模式：LIST / GRID */
+    var viewMode: String
+        get() = prefs.getString("view_mode", "LIST").orEmpty()
+        set(v) = prefs.edit().putString("view_mode", v).apply()
+
     fun saveCookie(rawCookie: String) {
         cookie = rawCookie.trim()
     }

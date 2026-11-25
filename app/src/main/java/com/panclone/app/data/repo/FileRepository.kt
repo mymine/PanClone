@@ -74,4 +74,11 @@ class FileRepository(private val api: PanApi) {
         val list = api.dlink(listOf(fsId))
         list.firstOrNull()?.let { Result.Ok(it) } ?: Result.Err("获取直链失败")
     }
+
+    companion object {
+        /** "NAME"/"TIME"/"SIZE"/"TYPE" -> SortField；非法值回退 NAME */
+        fun parseSort(v: String): com.panclone.app.ui.screen.files.SortField =
+            runCatching { com.panclone.app.ui.screen.files.SortField.valueOf(v) }
+                .getOrDefault(com.panclone.app.ui.screen.files.SortField.NAME)
+    }
 }
