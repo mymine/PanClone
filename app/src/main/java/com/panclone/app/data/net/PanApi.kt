@@ -5,6 +5,7 @@ import com.panclone.app.data.model.QuotaResponse
 import com.panclone.app.data.model.ShareResponse
 import com.panclone.app.data.model.SimpleResponse
 import com.panclone.app.data.model.UserInfoResponse
+import com.panclone.app.data.model.VipQueryResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json

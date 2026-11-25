@@ -764,10 +764,10 @@ fun iconResFor(file: PanFile): Int = when {
 fun String.hasExt(vararg exts: String): Boolean =
     substringAfterLast('.', "").lowercase() in exts
 
-private fun isImageFile(file: PanFile): Boolean =
+internal fun isImageFile(file: PanFile): Boolean =
     !file.isDirectory && (file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic"))
 
-private fun thumbUrlOf(file: PanFile): String? =
+internal fun thumbUrlOf(file: PanFile): String? =
     file.thumbs?.let { listOf(it.url3, it.url2, it.url1).firstOrNull { u -> u.isNotBlank() } }
 
 private fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {

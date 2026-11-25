@@ -153,7 +153,7 @@ fun FileActionSheet(
                                 Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable(a.action)
+                                    .clickable(onClick = a.action)
                                     .padding(vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
