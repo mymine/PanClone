@@ -81,7 +81,7 @@ class SessionStore(context: Context) {
 
     /** 文件页视图模式：LIST / GRID */
     var viewMode: String
-        get() = prefs.getString("view_mode", "LIST").orEmpty()
+        get() = prefs.getString("view_mode", "GRID").orEmpty()
         set(v) = prefs.edit().putString("view_mode", v).apply()
 
     fun saveCookie(rawCookie: String) {

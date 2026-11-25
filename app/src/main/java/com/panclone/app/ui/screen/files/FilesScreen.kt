@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -92,7 +93,6 @@ fun FilesScreen(
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
 
-    var showCreate by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<PanFile?>(null) }
     var deleteTargets by remember { mutableStateOf<List<PanFile>>(emptyList()) }
     var showSort by remember { mutableStateOf(false) }
@@ -185,130 +185,126 @@ fun FilesScreen(
             }
         }
 
-        // ===== 悬浮顶栏：真模糊（采样 listBackdrop）+ 渐变 + 搜索 + 路径 =====
-        Column(
+        // ===== 悬浮顶栏：与底栏同款毛玻璃，延伸进状态栏 =====
+        Box(
             Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter),
         ) {
-            Box(Modifier.fillMaxWidth()) {
-                // 模糊底
-                com.panclone.app.ui.components.TopFadeBlur(
-                    backdrop = listBackdrop,
-                    modifier = Modifier.matchParentSize(),
-                    height = 150.dp,
-                )
-                // 控件
-                Column(Modifier.fillMaxWidth()) {
+            com.panclone.app.ui.components.TopFadeBlur(
+                backdrop = listBackdrop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+                // 搜索 + 视图 + 排序
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                        Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(colors.cardBackground)
+                            .border(0.7.dp, colors.separator, RoundedCornerShape(20.dp)),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(colors.cardSecondary),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Outlined.Search, null, tint = colors.textSecondary,
-                                modifier = Modifier.padding(start = 12.dp).size(17.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            androidx.compose.foundation.text.BasicTextField(
-                                value = keyword,
-                                onValueChange = { keyword = it; vm.search(it) },
-                                modifier = Modifier.weight(1f).padding(vertical = 10.dp),
-                                singleLine = true,
-                                textStyle = androidx.compose.ui.text.TextStyle(
-                                    fontSize = 14.sp,
-                                    color = colors.textPrimary,
-                                ),
-                                cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
-                                decorationBox = { inner ->
-                                    Box {
-                                        if (keyword.isEmpty()) {
-                                            Text("搜索", fontSize = 14.sp, color = colors.textTertiary)
-                                        }
-                                        inner()
-                                    }
-                                },
-                            )
-                            if (keyword.isNotEmpty()) {
-                                Icon(
-                                    Icons.Default.Close, "清除", tint = colors.textTertiary,
-                                    modifier = Modifier.padding(end = 12.dp).size(16.dp)
-                                        .clickable { keyword = ""; vm.setSearching(false) },
-                                )
-                            }
-                        }
+                        Icon(
+                            Icons.Outlined.Search, null, tint = colors.textSecondary,
+                            modifier = Modifier.padding(start = 12.dp).size(17.dp),
+                        )
                         Spacer(Modifier.width(8.dp))
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = keyword,
+                            onValueChange = { keyword = it; vm.search(it) },
+                            modifier = Modifier.weight(1f).padding(vertical = 11.dp),
+                            singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(
+                                fontSize = 14.sp,
+                                color = colors.textPrimary,
+                            ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
+                            decorationBox = { inner ->
+                                Box {
+                                    if (keyword.isEmpty()) {
+                                        Text("搜索", fontSize = 14.sp, color = colors.textTertiary)
+                                    }
+                                    inner()
+                                }
+                            },
+                        )
+                        if (keyword.isNotEmpty()) {
+                            Icon(
+                                Icons.Default.Close, "清除", tint = colors.textTertiary,
+                                modifier = Modifier.padding(end = 12.dp).size(16.dp)
+                                    .clickable { keyword = ""; vm.setSearching(false) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    // 视图切换（带底的可点块）
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(colors.cardBackground)
+                            .clickable { vm.toggleView() },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             if (state.viewMode == ViewMode.LIST) Icons.Outlined.GridView else Icons.Outlined.ViewList,
                             "切换视图", tint = colors.textSecondary,
-                            modifier = Modifier.size(36.dp).clip(CircleShape)
-                                .clickable { vm.toggleView() }.padding(8.dp),
-                        )
-                        Icon(
-                            Icons.Outlined.Sort, "排序", tint = colors.textSecondary,
-                            modifier = Modifier.size(36.dp).clip(CircleShape)
-                                .clickable { showSort = true }.padding(8.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-
-                    // 路径面包屑
-                    Row(
+                    Spacer(Modifier.width(8.dp))
+                    // 排序
+                    Box(
                         Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(colors.cardBackground)
+                            .clickable { showSort = true },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        state.crumbs.forEachIndexed { i, c ->
-                            if (i > 0) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                                    tint = colors.textTertiary, modifier = Modifier.size(14.dp),
-                                )
-                            }
-                            val last = i == state.crumbs.lastIndex
-                            Text(
-                                c.name,
-                                fontSize = 13.sp,
-                                color = if (last) colors.textPrimary else colors.accent,
-                                fontWeight = if (last) FontWeight.Medium else FontWeight.Normal,
-                                maxLines = 1,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { vm.jumpTo(c.path) }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                        Icon(
+                            Icons.Outlined.Sort, "排序", tint = colors.textSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                // 路径面包屑
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    state.crumbs.forEachIndexed { i, c ->
+                        if (i > 0) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                                tint = colors.textTertiary, modifier = Modifier.size(14.dp),
                             )
                         }
+                        val last = i == state.crumbs.lastIndex
+                        Text(
+                            c.name,
+                            fontSize = 13.sp,
+                            color = if (last) colors.textPrimary else colors.accent,
+                            fontWeight = if (last) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { vm.jumpTo(c.path) }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
                     }
                 }
             }
-        }
-
-        // ===== 悬浮圆按钮（真模糊，采样 listBackdrop）=====
-        if (!state.selectMode) {
-            com.panclone.app.ui.components.FloatingActionFab(
-                backdrop = listBackdrop,
-                onUpload = { pickFilesForUpload(ctx, state.path) { uris ->
-                    val app = ctx.applicationContext as com.panclone.app.App
-                    uris.forEach { uri ->
-                        copyToCache(ctx, uri)?.let { f ->
-                            val t = app.transfers.addUpload(f, state.path)
-                            app.transfers.start(t.id)
-                        }
-                    }
-                } },
-                onCreateFolder = { showCreate = true },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 110.dp),
-            )
         }
 
         // ===== 多选工具栏 =====
@@ -326,6 +322,74 @@ fun FilesScreen(
             }
         }
     } // 外层 Box 结束
+
+    // ===== 弹窗 =====
+    if (state.showCreate) {
+        var name by remember { mutableStateOf("") }
+        Ios26AlertDialog(
+            title = "新建文件夹",
+            confirmText = "创建",
+            onConfirm = { if (name.isNotBlank()) vm.createFolder(name.trim()) },
+            onDismiss = { vm.closeCreate() },
+        ) {
+            androidx.compose.material3.OutlinedTextField(
+                value = name, onValueChange = { name = it },
+                placeholder = { Text("文件夹名称") }, singleLine = true,
+                shape = RoundedCornerShape(Radius.chip),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    renameTarget?.let { f ->
+        var name by remember(f) { mutableStateOf(f.name) }
+        Ios26AlertDialog(
+            title = "重命名", confirmText = "确定",
+            onConfirm = { if (name.isNotBlank()) { vm.rename(f, name.trim()); renameTarget = null } },
+            onDismiss = { renameTarget = null },
+        ) {
+            androidx.compose.material3.OutlinedTextField(
+                value = name, onValueChange = { name = it }, singleLine = true,
+                shape = RoundedCornerShape(Radius.chip),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    if (deleteTargets.isNotEmpty()) {
+        Ios26AlertDialog(
+            title = "删除 ${deleteTargets.size} 个项目？",
+            message = "此操作不可撤销。",
+            confirmText = "删除", destructive = true,
+            onConfirm = { vm.delete(deleteTargets); deleteTargets = emptyList() },
+            onDismiss = { deleteTargets = emptyList() },
+        )
+    }
+
+    if (showSort) {
+        Ios26ActionSheet(
+            title = "排序方式",
+            actions = SortField.entries.map { f ->
+                Ios26Action(f.label + if (state.sortBy == f) (if (state.sortAsc) " ↑" else " ↓") else "") {
+                    vm.setSort(f); showSort = false
+                }
+            },
+            onDismiss = { showSort = false },
+        )
+    }
+
+    actionTarget?.let { f ->
+        Ios26ActionSheet(
+            title = f.name,
+            actions = listOfNotNull(
+                Ios26Action("下载") { actionTarget = null; downloadAll(ctx, listOf(f)) },
+                Ios26Action("分享") { actionTarget = null; vm.share(listOf(f), false) },
+                Ios26Action("重命名") { actionTarget = null; renameTarget = f },
+                Ios26Action("删除", destructive = true) { actionTarget = null; deleteTargets = listOf(f) },
+            ),
+            onDismiss = { actionTarget = null },
+        )
+    }
 }
 
 
@@ -640,7 +704,7 @@ private fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {
 }
 
 /** 选文件 → 回调 uris */
-private fun pickFilesForUpload(
+internal fun pickFilesForUpload(
     ctx: android.content.Context,
     remoteDir: String,
     onPicked: (List<android.net.Uri>) -> Unit,
@@ -658,7 +722,7 @@ private fun pickFilesForUpload(
     ctx.startActivity(intent)
 }
 
-private fun copyToCache(ctx: android.content.Context, uri: android.net.Uri): java.io.File? = runCatching {
+internal fun copyToCache(ctx: android.content.Context, uri: android.net.Uri): java.io.File? = runCatching {
     val name = uri.lastPathSegment?.substringAfterLast('/') ?: "upload_${System.currentTimeMillis()}"
     val out = java.io.File(ctx.cacheDir, name)
     ctx.contentResolver.openInputStream(uri)?.use { input ->

@@ -41,6 +41,7 @@ data class FilesUiState(
     val selectMode: Boolean = false,
     val selected: Set<Long> = emptySet(),
     val authFailed: Boolean = false,
+    val showCreate: Boolean = false,
     val message: String = "",
 ) {
     val selectedFiles: List<PanFile> get() = items.filter { it.fsId in selected }
@@ -52,7 +53,11 @@ class FilesViewModel : ViewModel() {
     private val session = App.instance.session
 
     private val _state = MutableStateFlow(
-        FilesUiState(sortBy = FileRepository.parseSort(session.sortPref), sortAsc = session.sortAsc)
+        FilesUiState(
+            sortBy = FileRepository.parseSort(session.sortPref),
+            sortAsc = session.sortAsc,
+            viewMode = runCatching { ViewMode.valueOf(session.viewMode) }.getOrDefault(ViewMode.GRID),
+        )
     )
     val state: StateFlow<FilesUiState> = _state.asStateFlow()
 
@@ -178,7 +183,11 @@ class FilesViewModel : ViewModel() {
 
     // ---------------- 操作 ----------------
 
+    fun openCreate() { _state.value = _state.value.copy(showCreate = true) }
+    fun closeCreate() { _state.value = _state.value.copy(showCreate = false) }
+
     fun createFolder(name: String) {
+        closeCreate()
         viewModelScope.launch {
             when (val r = repo.createFolder(_state.value.path, name)) {
                 is FileRepository.Result.Ok -> { toast("已创建"); refresh() }
