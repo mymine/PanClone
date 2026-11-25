@@ -39,8 +39,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import com.panclone.app.App
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.ui.theme.Radius
 
@@ -193,12 +191,7 @@ fun ShareDialog(
                 if (state.qrcodeUrl.isNotBlank()) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         AsyncImage(
-                            model = remember(state.qrcodeUrl) {
-                                ImageRequest.Builder(ctx)
-                                    .data(state.qrcodeUrl)
-                                    .addHeader("Cookie", App.instance.session.cookie)
-                                    .build()
-                            },
+                            model = state.qrcodeUrl,
                             contentDescription = null,
                             modifier = Modifier
                                 .size(148.dp)
