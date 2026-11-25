@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -120,7 +122,7 @@ fun FilesScreen(
     }
 
     // 键盘收起后清除焦点，搜索框里不再留闪烁的光标
-    val imeBottom = androidx.compose.foundation.layout.WindowInsets.ime
+    val imeBottom = WindowInsets.ime
         .getBottom(androidx.compose.ui.platform.LocalDensity.current)
     LaunchedEffect(imeBottom) {
         if (imeBottom == 0 && state.searching) focusManager.clearFocus()
