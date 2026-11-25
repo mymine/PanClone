@@ -23,6 +23,11 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val session = (application as App).session
 
+        // 诊断：启动即把登录态与一次取链测试结果写进日志（供 adb 读取）
+        if (intent?.getBooleanExtra("diag", false) == true) {
+            com.panclone.app.data.net.Diag.run(this)
+        }
+
         setContent {
             var themeMode by remember { mutableStateOf(session.themeMode) }
             AppTheme(themeMode = themeMode) {

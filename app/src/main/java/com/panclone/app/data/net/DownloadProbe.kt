@@ -45,15 +45,17 @@ object DownloadProbe {
 
         Log.i(TAG, "probe start fsId=$fsId nativeReady=${BaiduPan.isReady}")
 
-        // 1) native 取链
+        // 1) native 取链（用 fs_id 当 pack 试）
         if (BaiduPan.isReady) {
             val d = BaiduPan.downloadUrl(fsId.toString(), cookie)
-            Log.i(TAG, "native dlink ok=${d.ok} err=${d.error} urlLen=${d.url.length}")
+            Log.i(TAG, "native pack=$fsId ok=${d.ok} err=${d.error} urlLen=${d.url.length} fid=${d.fid}")
             if (d.ok) {
                 val r = headBytes(d.url, cookie)
+                Log.i(TAG, "native url http=${r.first} bytes=${r.second}")
                 if (r.second > 0) return@withContext Probe(true, "native", d.url, r.first, r.second, "")
-                Log.w(TAG, "native url gave ${r.first}")
             }
+        } else {
+            Log.w(TAG, "native not ready")
         }
 
         // 2) web 接口 dlink
