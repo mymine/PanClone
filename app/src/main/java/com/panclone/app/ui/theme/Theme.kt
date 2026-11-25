@@ -142,5 +142,5 @@ fun AppTheme(
  * 全局页面 backdrop：AppRoot 注入，任何浮层（标题栏/操作条/弹窗）都能采样它做真模糊。
  */
 val LocalPageBackdrop = staticCompositionLocalOf<com.kyant.backdrop.Backdrop> {
-    com.kyant.backdrop.backdrops.EmptyBackdrop()
+    com.kyant.backdrop.backdrops.EmptyBackdrop
 }
