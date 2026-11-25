@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,7 +72,10 @@ fun PreviewScreen(
             state.imageUrl != null -> ZoomableImage(state.imageUrl!!)
 
             state.textContent != null -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 56.dp),
+                Modifier.fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .statusBarsPadding()
+                    .padding(top = 56.dp),
             ) {
                 Text(
                     state.textContent!!,
@@ -92,8 +96,11 @@ fun PreviewScreen(
             }
         }
 
-        // 顶部返回
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // 顶部返回（避开状态栏）
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
             }

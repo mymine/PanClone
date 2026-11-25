@@ -147,10 +147,9 @@ fun SettingsScreen(
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Slider(
                     value = threads.toFloat(),
-                    onValueChange = { threads = it.toInt().coerceIn(1, 8) },
+                    onValueChange = { threads = it.toInt().coerceIn(1, 128) },
                     onValueChangeFinished = { session.downloadThreads = threads },
-                    valueRange = 1f..8f,
-                    steps = 6,
+                    valueRange = 1f..128f,
                 )
             }
         }

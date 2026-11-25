@@ -66,8 +66,8 @@ class SessionStore(context: Context) {
         set(v) = prefs.edit().putString("download_dir", v).apply()
 
     var downloadThreads: Int
-        get() = prefs.getInt("threads", 4)
-        set(v) = prefs.edit().putInt("threads", v.coerceIn(1, 16)).apply()
+        get() = prefs.getInt("threads_v2", 128)
+        set(v) = prefs.edit().putInt("threads_v2", v.coerceIn(1, 128)).apply()
 
 
     /** 文件页排序偏好 */

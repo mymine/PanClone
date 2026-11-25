@@ -7,13 +7,19 @@ import com.panclone.app.data.model.TransferTask
 import com.panclone.app.data.net.PanApi
 import com.panclone.app.data.store.SessionStore
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Request
 import java.io.File
@@ -132,67 +138,115 @@ class TransferManager(
         persist()
     }
 
-    /** 分段下载：part 文件按段预分配，每段用 Range 续传，按 part 已有长度跳过 */
+    /**
+     * 分块下载（参考 PanNative）：256KB/块（官方 App 同款；大跨度 Range 会被 CDN 403 hitcode:104），
+     * 滑动窗口并发（线程数可配，最大 128），按序写盘；从 task.done 断点续传，进度每秒落盘。
+     * 块失败两段重试：等 900ms 重试 → 刷新直链重试；仍失败任务置 FAILED（不崩 App）。
+     */
     private suspend fun download(taskId: String, task: TransferTask) {
-        // PCS locatedownload 取带签名 CDN 直链（实测全链路通过）
-        val url = api.locatedownload(task.remotePath)
-        if (url.isBlank()) throw IllegalStateException("获取直链失败，可能登录已失效")
-        val target = File(task.localPath)
-        val part = File("${task.localPath}.part")
+        val chunk = 256L * 1024
         val total = task.size.coerceAtLeast(1)
+        val target = File(task.localPath)
+        val part = File(task.localPath + ".part")
 
-        val segCount = if (total > 8L * 1024 * 1024) threads().coerceIn(1, 8) else 1
-        val segSize = total / segCount
-        val counter = AtomicLong(task.done)
+        var startPos = task.done.coerceIn(0L, total)
+        if (startPos <= 0L || !part.exists()) {
+            startPos = 0
+            part.delete()
+        }
+        RandomAccessFile(part, "rw").use { it.setLength(total) }
+        update(taskId) { it.copy(done = startPos) }
 
-        // 预分配文件大小，便于各段写入
-        if (part.length() != total) {
-            RandomAccessFile(part, "rw").use { it.setLength(total) }
+        val urlRef = java.util.concurrent.atomic.AtomicReference(api.locatedownload(task.remotePath))
+        if (urlRef.get().isBlank()) throw IllegalStateException("获取直链失败，可能登录已失效")
+
+        val threads = threads().coerceIn(1, 128)
+        val counter = AtomicLong(startPos)
+
+        suspend fun fetch(off: Long, span: Long, u: String): ChunkRes = withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(u)
+                    .header("User-Agent", PanApi.UA_PCS)
+                    .header("Accept-Encoding", "identity")
+                    .header("Range", "bytes=$off-${off + span - 1}")
+                    .build()
+                api.downloadClient.newCall(req).execute().use { resp ->
+                    if (resp.code == 416) return@withContext ChunkRes(off, ByteArray(0), null)
+                    if (!resp.isSuccessful) return@withContext ChunkRes(off, null, "HTTP ${resp.code}")
+                    val buf = ByteArray(span.toInt())
+                    var got = 0
+                    resp.body?.byteStream()?.use { ins ->
+                        while (got < span) {
+                            val n = ins.read(buf, got, (span - got).toInt())
+                            if (n <= 0) break
+                            got += n
+                        }
+                    }
+                    if (got < span) ChunkRes(off, null, "连接提前结束")
+                    else ChunkRes(off, buf.copyOf(got), null)
+                }
+            }.getOrElse { ChunkRes(off, null, it.message ?: "网络错误") }
         }
 
-        val segJobs = (0 until segCount).map { i ->
-            val segStart = i * segSize
-            val segEnd = if (i == segCount - 1) total - 1 else segStart + segSize - 1
-            scope.launch {
-                // 以 part 中已写入长度作为续传起点（用完成计数判断整段是否已下完）
-                var pos = segStart
-                while (pos <= segEnd) {
-                    val req = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", PanApi.UA)
-                        .header("Cookie", session.cookie)
-                        .header("Range", "bytes=$pos-$segEnd")
-                        .build()
-                    api.downloadClient.newCall(req).execute().use { resp ->
-                        if (resp.code == 416) return@use
-                        if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-                        val body = resp.body ?: throw IllegalStateException("空响应")
-                        body.byteStream().use { input ->
-                            RandomAccessFile(part, "rw").use { out ->
-                                out.seek(pos)
-                                val buf = ByteArray(64 * 1024)
-                                while (pos <= segEnd) {
-                                    val want = minOf(buf.size.toLong(), segEnd - pos + 1).toInt()
-                                    val n = input.read(buf, 0, want)
-                                    if (n <= 0) break
-                                    out.write(buf, 0, n)
-                                    pos += n
-                                    update(taskId) { it.copy(done = counter.addAndGet(n.toLong()).coerceAtMost(total)) }
-                                }
-                            }
+        coroutineScope {
+            // 生产者：持续把块任务丢进窗口队列（容量=并发数）
+            val queue = Channel<Deferred<ChunkRes>>(capacity = threads)
+            launch {
+                var next = startPos
+                try {
+                    while (next < total) {
+                        val off = next
+                        val span = minOf(chunk, total - off)
+                        next += span
+                        val u = urlRef.get()
+                        queue.send(async { fetch(off, span, u) })
+                    }
+                } finally {
+                    queue.close()
+                }
+            }
+            // 消费者：按序写盘（乱序到达不影响顺序），断点即当前写盘位置
+            RandomAccessFile(part, "rw").use { out ->
+                var lastPersist = 0L
+                for (deferred in queue) {
+                    var res = runCatching { deferred.await() }
+                        .getOrElse { ChunkRes(-1L, null, "取块失败") }
+                    if (res.data == null && res.off >= 0) {
+                        val span = minOf(chunk, total - res.off)
+                        delay(900)
+                        res = fetch(res.off, span, urlRef.get())
+                        if (res.data == null) {
+                            val fresh = api.locatedownload(task.remotePath)
+                            if (fresh.isNotBlank()) urlRef.set(fresh)
+                            res = fetch(res.off, span, urlRef.get())
                         }
+                    }
+                    if (res.data == null || res.off < 0) {
+                        throw IllegalStateException("下载失败（${res.err ?: "未知"}），请暂停后重试以重新取链")
+                    }
+                    out.seek(res.off)
+                    out.write(res.data)
+                    val doneNow = counter.addAndGet(res.data.size.toLong())
+                    update(taskId) { it.copy(done = doneNow) }
+                    val now = System.currentTimeMillis()
+                    if (now - lastPersist > 1000) {
+                        persist()
+                        lastPersist = now
                     }
                 }
             }
         }
-        segJobs.forEach { it.join() }
 
         if (!part.renameTo(target)) {
             part.copyTo(target, overwrite = true)
             part.delete()
         }
         update(taskId) { it.copy(done = total) }
+        persist()
     }
+
+    private class ChunkRes(val off: Long, val data: ByteArray?, val err: String?)
 
     /** 上传：web 三步链 precreate → superfile2 → create（4MB/片，支持秒传） */
     private suspend fun upload(taskId: String, task: TransferTask) {

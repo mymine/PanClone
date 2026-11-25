@@ -72,10 +72,13 @@ data class SimpleResponse(
 )
 
 /** 传输任务状态 */
+@Serializable
 enum class TransferState { PENDING, RUNNING, PAUSED, DONE, FAILED }
 
+@Serializable
 enum class TransferKind { DOWNLOAD, UPLOAD }
 
+@Serializable
 data class TransferTask(
     val id: String,
     val kind: TransferKind,

@@ -16,6 +16,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -47,6 +49,12 @@ class PanApi(private val cookieProvider: () -> String) {
 
     val downloadClient: OkHttpClient = client.newBuilder()
         .readTimeout(60, TimeUnit.SECONDS)
+        // 128 并发分块下载需要：OkHttp 默认每主机仅 5 并发会排队
+        .dispatcher(Dispatcher().apply {
+            maxRequests = 256
+            maxRequestsPerHost = 256
+        })
+        .connectionPool(ConnectionPool(128, 5, TimeUnit.MINUTES))
         .build()
 
     companion object {
@@ -121,6 +129,7 @@ class PanApi(private val cookieProvider: () -> String) {
         31066 -> "文件不存在"
         31180 -> "文件名包含非法字符"
         31181 -> "文件已存在"
+        8001 -> "操作受限：文件可能被占用或正在传输，请稍后重试"
         else -> fallback.ifBlank { "操作失败（$errno）" }
     }
 

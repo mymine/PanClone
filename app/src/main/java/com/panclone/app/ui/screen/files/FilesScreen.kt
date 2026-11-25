@@ -720,36 +720,3 @@ private fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {
     Toast.makeText(ctx, "已加入下载队列 ${targets.size} 项", Toast.LENGTH_SHORT).show()
 }
 
-/** 选文件 → 回调 uris */
-internal fun pickFilesForUpload(
-    ctx: android.content.Context,
-    remoteDir: String,
-    onPicked: (List<android.net.Uri>) -> Unit,
-) {
-    com.panclone.app.ui.screen.files.PendingPicker.attach { uris ->
-        onPicked(uris)
-        Toast.makeText(ctx, "已加入上传队列 ${uris.size} 项", Toast.LENGTH_SHORT).show()
-    }
-    val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
-        type = "*/*"
-        putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true)
-        addCategory(android.content.Intent.CATEGORY_OPENABLE)
-        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    ctx.startActivity(intent)
-}
-
-internal fun copyToCache(ctx: android.content.Context, uri: android.net.Uri): java.io.File? = runCatching {
-    val name = uri.lastPathSegment?.substringAfterLast('/') ?: "upload_${System.currentTimeMillis()}"
-    val out = java.io.File(ctx.cacheDir, name)
-    ctx.contentResolver.openInputStream(uri)?.use { input ->
-        out.outputStream().use { input.copyTo(it) }
-    }
-    out
-}.getOrNull()
-
-object PendingPicker {
-    private var callback: ((List<android.net.Uri>) -> Unit)? = null
-    fun attach(cb: (List<android.net.Uri>) -> Unit) { callback = cb }
-    fun deliver(uris: List<android.net.Uri>) { callback?.invoke(uris); callback = null }
-}

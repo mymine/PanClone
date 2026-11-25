@@ -1,7 +1,5 @@
 package com.panclone.app
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import com.panclone.app.ui.AppRoot
-import com.panclone.app.ui.screen.files.PendingPicker
 import com.panclone.app.ui.theme.AppTheme
 
 class MainActivity : ComponentActivity() {
@@ -39,19 +36,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_PICK && resultCode == RESULT_OK) {
-            val uris = mutableListOf<Uri>()
-            data?.clipData?.let { clip ->
-                for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
-            }
-            data?.data?.let { uris.add(it) }
-            PendingPicker.deliver(uris)
-        }
-    }
-
-    companion object {
-        const val REQUEST_PICK = 1001
-    }
 }

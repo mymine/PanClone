@@ -82,6 +82,12 @@ object Diag {
                 val del = delete(listOf(t2), token, cookie)
                 log("8) delete => errno0=${errno0(del)}")
 
+                // ================= 删除 errno=8001 排查 =================
+                deleteProbe(token, cookie, dev)
+
+                // ================= 并发分块下载 =================
+                concurrencyProbe(dev, cookie)
+
             } catch (t: Throwable) {
                 log("EX: ${t.message}")
             }
@@ -175,6 +181,102 @@ object Diag {
                 log("0) RESTORE /lib.zip.txt => errno0=${errno0(rn)}")
             } else log("0) restore check: hasTxt=$hasTxt hasZip=$hasZip（无需恢复）")
         }
+    }
+
+    /** 删除 errno=8001 排查：嵌套文件/空目录/非空目录/多选/async=2/官方UA，记录原始 errno */
+    private fun deleteProbe(token: String, cookie: String, dev: String) {
+        val size = 64 * 1024
+        val data = ByteArray(size) { ((it * 17 + 3) % 251).toByte() }
+        val md5 = md5hex(data)
+
+        fun seed(path: String): Boolean {
+            val pre = post(
+                "$PAN/api/precreate?app_id=250528&channel=chunlei&clienttype=0&web=1",
+                "path=${enc(path)}&size=$size&autoinit=1&rtype=2&block_list=${enc("[\"$md5\"]")}",
+                cookie, UA_PCS,
+            )
+            val upid = Regex("\"uploadid\":\"([^\"]+)\"").find(pre)?.groupValues?.get(1).orEmpty()
+            if (upid.isBlank()) return false
+            multipart(
+                "$PCS_UP?method=upload&app_id=250528&type=tmpfile&partseq=0&uploadid=${enc(upid)}&path=${enc(path)}",
+                data, cookie, UA_PCS,
+            )
+            val cr = post(
+                "$PAN/api/create?app_id=250528&channel=chunlei&clienttype=0&web=1&bdstoken=${enc(token)}",
+                "path=${enc(path)}&size=$size&uploadid=${enc(upid)}&block_list=${enc("[\"$md5\"]")}&rtype=2",
+                cookie, UA_PCS,
+            )
+            return errno0(cr)
+        }
+
+        val ts = System.currentTimeMillis() / 1000
+        val root = "/_diag3_$ts"
+        createFolder(root, token, cookie)
+        createFolder("$root/sub", token, cookie)
+        log("d0) seed f.txt=${seed("$root/sub/f.txt")} g.txt=${seed("$root/g.txt")}")
+
+        // d1 嵌套文件（webUA，async=1）
+        log("d1) 删嵌套文件(async1,webUA) => ${delete(listOf("$root/sub/f.txt"), token, cookie).take(120)}")
+        // d2 空目录
+        log("d2) 删空目录(async1,webUA) => ${delete(listOf("$root/sub"), token, cookie).take(120)}")
+        // d3 非空目录
+        log("d3) 删非空目录(async1,webUA) => ${delete(listOf(root), token, cookie).take(120)}")
+
+        // d4 多选 2 项 + 官方UA
+        createFolder("$root/a", token, cookie)
+        createFolder("$root/b", token, cookie)
+        log("d4) 多选2目录(async1,webUA) => ${delete(listOf("$root/a", "$root/b"), token, cookie).take(120)}")
+        log("d4b) 多选2目录(async1,官方UA) => ${deleteUA(listOf("$root/a", "$root/b"), token, cookie).take(120)}")
+        // d5 async=2
+        createFolder("$root/c", token, cookie)
+        log("d5) 删目录(async2,webUA) => ${deleteAsync2(listOf("$root/c"), token, cookie).take(120)}")
+
+        // 清理
+        log("d6) 清理root => ${delete(listOf(root), token, cookie).take(120)}")
+    }
+
+    private fun deleteUA(paths: List<String>, token: String, cookie: String): String {
+        val u = "$PAN/api/filemanager?opera=delete&async=1&onnest=fail&channel=chunlei&web=1&app_id=250528&clienttype=0&bdstoken=${enc(token)}"
+        val fl = org.json.JSONArray()
+        paths.forEach { fl.put(it) }
+        return post(u, "filelist=${enc(fl.toString())}", cookie, UA_PCS)
+    }
+
+    private fun deleteAsync2(paths: List<String>, token: String, cookie: String): String {
+        val u = "$PAN/api/filemanager?opera=delete&async=2&onnest=fail&channel=chunlei&web=1&app_id=250528&clienttype=0&bdstoken=${enc(token)}"
+        val fl = org.json.JSONArray()
+        paths.forEach { fl.put(it) }
+        return post(u, "filelist=${enc(fl.toString())}", cookie, UA_WEB)
+    }
+
+    /** 并发分块下载：128 线程 vs 4 线程，各拉 128 个 64KB 块（共 8MB），统计 HTTP 码与耗时 */
+    private fun concurrencyProbe(dev: String, cookie: String) {
+        val dl = locatedownloadByPath("/lib.zip", dev, cookie)
+        val url = Regex("\"url\":\"([^\"]+)\"").find(dl)?.groupValues?.get(1)?.replace("\\/", "/") ?: ""
+        if (url.isBlank()) { log("c0) 取链失败: ${dl.take(160)}"); return }
+
+        val chunk = 64L * 1024
+        fun run(nThreads: Int, nChunks: Int): Pair<Long, Map<Int, Int>> {
+            val codes = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+            val t0 = System.currentTimeMillis()
+            val per = nChunks / nThreads
+            val ts = (0 until nThreads).map { t ->
+                Thread {
+                    for (j in 0 until per) {
+                        val off = t.toLong() * per * chunk + j * chunk
+                        val r = rangeGet(url, "", UA_PCS, off, off + chunk - 1)
+                        codes.merge(r.first, 1, Int::plus)
+                    }
+                }
+            }
+            ts.forEach { it.start() }
+            ts.forEach { it.join() }
+            return (System.currentTimeMillis() - t0) to codes.toSortedMap()
+        }
+        val (ms128, c128) = run(128, 128)
+        log("c1) 128线程×64KB×128块 => ${ms128}ms codes=$c128")
+        val (ms4, c4) = run(4, 128)
+        log("c2) 4线程×64KB×128块 => ${ms4}ms codes=$c4")
     }
 
     // ==================== 接口封装 ====================

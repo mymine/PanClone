@@ -1,5 +1,10 @@
 package com.panclone.app.ui
 
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,8 +34,6 @@ import com.panclone.app.ui.components.LiquidGlassTabBar
 import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
 import com.panclone.app.ui.screen.files.FilesViewModel
-import com.panclone.app.ui.screen.files.copyToCache
-import com.panclone.app.ui.screen.files.pickFilesForUpload
 import com.panclone.app.ui.screen.login.LoginScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
 import com.panclone.app.ui.screen.preview.PreviewScreen
@@ -38,6 +41,9 @@ import com.panclone.app.ui.screen.settings.SettingsScreen
 import com.panclone.app.ui.screen.transfer.TransferScreen
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.ui.theme.LocalPageBackdrop
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW }
 
@@ -64,6 +70,11 @@ fun AppRoot(
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
 
+    // 预览/播放页：系统返回键逐级返回（回到主界面），而不是退出 App
+    BackHandler(enabled = screen == Screen.PLAYER || screen == Screen.PREVIEW) {
+        screen = Screen.MAIN
+    }
+
     when (screen) {
         Screen.LOGIN -> LoginScreen(onLoggedIn = { screen = Screen.MAIN })
 
@@ -74,6 +85,22 @@ fun AppRoot(
             val stateHolder = rememberSaveableStateHolder()
             val pageBackdrop = rememberLayerBackdrop()
             val filesVm: FilesViewModel = viewModel()
+
+            // 上传：系统文件选择器（修复 PendingPicker 回调无人投递导致上传无反应）
+            var uploadRemoteDir by remember { mutableStateOf("/") }
+            val uploadLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenMultipleDocuments(),
+            ) { uris ->
+                if (uris.isEmpty()) return@rememberLauncherForActivityResult
+                Toast.makeText(ctx, "已加入上传队列 ${uris.size} 项", Toast.LENGTH_SHORT).show()
+                CoroutineScope(Dispatchers.IO).launch {
+                    uris.forEach { uri ->
+                        val f = copyToCache(ctx, uri) ?: return@forEach
+                        val t = App.instance.transfers.addUpload(f, uploadRemoteDir)
+                        App.instance.transfers.start(t.id)
+                    }
+                }
+            }
 
             CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
                 Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
@@ -108,14 +135,8 @@ fun AppRoot(
                             FloatingActionFab(
                                 backdrop = pageBackdrop,
                                 onUpload = {
-                                    pickFilesForUpload(ctx, filesState.path) { uris ->
-                                        uris.forEach { uri ->
-                                            copyToCache(ctx, uri)?.let { f ->
-                                                val t = App.instance.transfers.addUpload(f, filesState.path)
-                                                App.instance.transfers.start(t.id)
-                                            }
-                                        }
-                                    }
+                                    uploadRemoteDir = filesState.path
+                                    uploadLauncher.launch(arrayOf("*/*"))
                                 },
                                 onCreateFolder = { filesVm.openCreate() },
                                 modifier = Modifier
@@ -136,3 +157,25 @@ fun AppRoot(
         }
     }
 }
+
+/** 拷贝所选文件到 cache（真实文件名，重名自动加序号），供上传链使用 */
+private fun copyToCache(ctx: android.content.Context, uri: android.net.Uri): java.io.File? = runCatching {
+    var name = "upload_${System.currentTimeMillis()}"
+    runCatching {
+        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() }?.let { name = it }
+        }
+    }
+    val base = name.substringBeforeLast('.', name)
+    val ext = if (name.contains('.')) "." + name.substringAfterLast('.') else ""
+    var out = java.io.File(ctx.cacheDir, name)
+    var i = 1
+    while (out.exists()) {
+        out = java.io.File(ctx.cacheDir, "$base($i)$ext")
+        i++
+    }
+    ctx.contentResolver.openInputStream(uri)?.use { input ->
+        out.outputStream().use { input.copyTo(it) }
+    } ?: return null
+    out
+}.getOrNull()
