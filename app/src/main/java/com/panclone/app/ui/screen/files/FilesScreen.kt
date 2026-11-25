@@ -508,12 +508,7 @@ private fun FileGridCell(
         Modifier
             .padding(6.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(
-                when {
-                    selected -> colors.accent.copy(alpha = 0.14f)
-                    else -> colors.cardBackground
-                },
-            )
+            .background(if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
