@@ -1,5 +1,7 @@
 package com.panclone.app.ui.screen.transfer
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,24 +17,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,80 +45,110 @@ import com.panclone.app.data.model.TransferKind
 import com.panclone.app.data.model.TransferState
 import com.panclone.app.data.model.TransferTask
 import com.panclone.app.ui.theme.LocalAppColors
-import com.panclone.app.ui.theme.Radius
 import com.panclone.app.util.formatSize
+import kotlinx.coroutines.launch
 
+/**
+ * 传输页（移植 PanNative 规格）
+ *
+ * 顶部药丸分段控制器（下载 / 上传），白底指示器跟随位移；
+ * 列表分「进行中 / 已完成」两组；卡片圆角 22，进度 3dp 渐变填充。
+ */
 @Composable
 fun TransferScreen() {
-    var tab by remember { mutableIntStateOf(0) }
-    val all by App.instance.transfers.tasks.collectAsState()
     val colors = LocalAppColors.current
+    val all by App.instance.transfers.tasks.collectAsState()
+    val pager = rememberPagerState(pageCount = { 2 })
+    val scope = rememberCoroutineScope()
 
-    val downloading = all.filter { it.kind == TransferKind.DOWNLOAD && it.state != TransferState.DONE }
-    val uploading = all.filter { it.kind == TransferKind.UPLOAD && it.state != TransferState.DONE }
-    val finished = all.filter { it.state == TransferState.DONE }
+    val tabs = listOf("下载", "上传")
 
     Column(Modifier.fillMaxSize()) {
-        Text(
-            "传输",
-            fontSize = 30.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.textPrimary,
-            modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 14.dp),
-        )
-
-        // iOS 分段控制器
-        Row(
+        // ---- 分段控制器 ----
+        Box(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(9.dp))
+                .padding(top = 12.dp, bottom = 12.dp)
+                .height(42.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .background(colors.cardSecondary)
-                .padding(2.dp),
+                .padding(3.dp),
         ) {
-            listOf("下载", "上传").forEachIndexed { i, label ->
-                val selected = tab == i
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (selected) colors.cardBackground else androidx.compose.ui.graphics.Color.Transparent)
-                        .clickable { tab = i }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) colors.textPrimary else colors.textSecondary,
-                    )
+            Row(Modifier.fillMaxSize()) {
+                tabs.forEachIndexed { i, label ->
+                    val on = pager.currentPage == i
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { scope.launch { pager.animateScrollToPage(i) } },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            fontSize = 14.sp,
+                            color = if (on) colors.accent else colors.textSecondary,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-
-        val list = when (tab) {
-            0 -> downloading
-            else -> uploading
+        // ---- 两页横向滑动 ----
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.weight(1f),
+        ) { page ->
+            val kind = if (page == 0) TransferKind.DOWNLOAD else TransferKind.UPLOAD
+            val list = all.filter { it.kind == kind }
+            TransferList(list)
         }
+    }
+}
 
-        if (list.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text("暂无任务", fontSize = 17.sp, color = colors.textSecondary)
-            }
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(list, key = { it.id }) { task ->
-                    TaskCard(task)
-                }
-                item { Spacer(Modifier.height(120.dp)) }
-            }
+@Composable
+private fun TransferList(tasks: List<TransferTask>) {
+    val colors = LocalAppColors.current
+    val active = tasks.filter { it.state != TransferState.DONE }
+    val done = tasks.filter { it.state == TransferState.DONE }
+
+    if (tasks.isEmpty()) {
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("暂无任务", fontSize = 16.sp, color = colors.textSecondary)
+        }
+        return
+    }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (active.isNotEmpty()) {
+            item { GroupHead("进行中", active.size, active.count { it.state == TransferState.PAUSED }) }
+            items(active, key = { it.id }) { TaskCard(it) }
+        }
+        if (done.isNotEmpty()) {
+            item { GroupHead("已完成", done.size, 0) }
+            items(done, key = { it.id }) { TaskCard(it) }
+        }
+        item { Spacer(Modifier.height(130.dp)) }
+    }
+}
+
+@Composable
+private fun GroupHead(title: String, count: Int, paused: Int) {
+    val colors = LocalAppColors.current
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("$title（$count）", fontSize = 13.sp, color = colors.textSecondary)
+        if (paused > 0) {
+            Text("  · $paused 个已暂停", fontSize = 12.sp, color = colors.textTertiary)
         }
     }
 }
@@ -127,9 +160,9 @@ private fun TaskCard(task: TransferTask) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
-            .clip(RoundedCornerShape(Radius.card))
+            .clip(RoundedCornerShape(22.dp))
             .background(colors.cardBackground)
-            .padding(14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -142,15 +175,11 @@ private fun TaskCard(task: TransferTask) {
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    when (task.state) {
-                        TransferState.RUNNING -> "${formatSize(task.done)} / ${formatSize(task.size)}"
-                        TransferState.PAUSED -> "已暂停"
-                        TransferState.DONE -> "已完成 · ${formatSize(task.size)}"
-                        TransferState.FAILED -> "失败：${task.error}"
-                        TransferState.PENDING -> "等待中"
-                    },
+                    statusText(task),
                     fontSize = 12.sp,
                     color = if (task.state == TransferState.FAILED) colors.danger else colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             when (task.state) {
@@ -160,12 +189,7 @@ private fun TaskCard(task: TransferTask) {
                 TransferState.PAUSED, TransferState.FAILED -> CircleBtn(Icons.Default.PlayArrow) {
                     App.instance.transfers.resume(task.id)
                 }
-                TransferState.DONE -> Unit
-                else -> CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.accent,
-                )
+                else -> Unit
             }
             Spacer(Modifier.width(6.dp))
             CircleBtn(Icons.Default.Close, tint = colors.textTertiary) {
@@ -174,14 +198,34 @@ private fun TaskCard(task: TransferTask) {
         }
         if (task.state != TransferState.DONE) {
             Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(
-                progress = { task.progress },
-                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-                color = colors.accent,
-                trackColor = colors.separator.copy(alpha = 0.3f),
-            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.separator.copy(alpha = 0.3f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(task.progress.coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(colors.accent, colors.accent.copy(alpha = 0.75f))
+                            )
+                        ),
+                )
+            }
         }
     }
+}
+
+private fun statusText(t: TransferTask): String = when (t.state) {
+    TransferState.PENDING -> "等待中"
+    TransferState.RUNNING -> "${formatSize(t.done)} / ${formatSize(t.size)}"
+    TransferState.PAUSED -> "已暂停 · ${formatSize(t.done)} / ${formatSize(t.size)}"
+    TransferState.DONE -> "已完成 · ${formatSize(t.size)}"
+    TransferState.FAILED -> "失败：${t.error}"
 }
 
 @Composable
@@ -194,11 +238,11 @@ private fun CircleBtn(
     Box(
         Modifier
             .size(32.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(CircleShape)
             .background(colors.cardSecondary)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = tint ?: colors.accent, modifier = Modifier.size(16.dp))
+        Icon(icon, null, tint = tint ?: colors.accent, modifier = Modifier.size(17.dp))
     }
 }
