@@ -41,6 +41,22 @@ object Diag {
                 val token = bdstoken(cookie)
                 log("1) bdstoken = $token")
 
+                // 0) 恢复：上次诊断把 /lib.zip 改成了 .txt 且没改回 —— 先还原
+                runCatching {
+                    val lt = get("$PAN/api/list?dir=%2F&order=name&desc=0&num=100&page=1&web=1&clienttype=0&app_id=250528", cookie)
+                    val arr = org.json.JSONObject(lt).optJSONArray("list")
+                    var hasTxt = false; var hasZip = false
+                    if (arr != null) for (i in 0 until arr.length()) {
+                        val n = arr.optJSONObject(i)?.optString("server_filename").orEmpty()
+                        if (n == "lib.zip.txt") hasTxt = true
+                        if (n == "lib.zip") hasZip = true
+                    }
+                    if (hasTxt && !hasZip) {
+                        val rn = rename("/lib.zip.txt", "lib.zip", token, cookie)
+                        log("0) RESTORE /lib.zip.txt -> lib.zip => errno0=${rn.isBlank()}")
+                    } else log("0) no restore needed (hasTxt=$hasTxt hasZip=$hasZip)")
+                }
+
                 // ---------- 列表 ----------
                 val listText = get("$PAN/api/list?dir=%2F&order=time&desc=1&num=100&page=1&web=1&clienttype=0&app_id=250528", cookie)
                 val arr = org.json.JSONObject(listText).optJSONArray("list")
@@ -245,7 +261,7 @@ object Diag {
         }
         c.outputStream.use { it.write(body.toByteArray()) }
         val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
-        "HTTP${c.responseCode} " + (s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty())
+        s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
     }.getOrElse { "EX: ${it.message}" }
 
     private fun postPcs(url: String, cookie: String): String = runCatching {
