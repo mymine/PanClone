@@ -327,6 +327,7 @@ fun FilesScreen(
         }
     }
 
+
 // ==================== 列表行 ====================
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -467,6 +468,90 @@ private fun CheckCircle(selected: Boolean) {
 }
 
 // ==================== 底部工具栏 ====================
+
+/** 文件页底部悬浮工具栏：上传 · 新建 */
+@Composable
+private fun FileToolbar(onUpload: () -> Unit, onCreate: () -> Unit) {
+    val colors = LocalAppColors.current
+    Row(
+        Modifier
+            .padding(bottom = 96.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.cardBackground)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ToolItem("上传", onUpload)
+        ToolItem("新建", onCreate)
+    }
+}
+
+@Composable
+private fun ToolItem(label: String, onClick: () -> Unit) {
+    val colors = LocalAppColors.current
+    Text(
+        label,
+        fontSize = 14.sp,
+        color = colors.accent,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+    )
+}
+
+/** 多选工具栏 */
+@Composable
+private fun SelectToolbar(
+    allSelected: Boolean,
+    count: Int,
+    onSelectAll: () -> Unit,
+    onCancel: () -> Unit,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit,
+    onShare: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    Column(
+        Modifier
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 96.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.cardBackground)
+            .padding(vertical = 8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                if (allSelected) "取消全选" else "全选",
+                fontSize = 14.sp, color = colors.accent,
+                modifier = Modifier.clickable(onClick = onSelectAll).padding(6.dp),
+            )
+            Text(
+                "已选 $count 项",
+                fontSize = 14.sp, color = colors.textSecondary,
+                modifier = Modifier.padding(6.dp),
+            )
+            Text(
+                "取消", fontSize = 14.sp, color = colors.accent,
+                modifier = Modifier.clickable(onClick = onCancel).padding(6.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            BarAction("下载", onClick = onDownload)
+            BarAction("分享", onClick = onShare)
+            BarAction("删除", danger = true, onClick = onDelete)
+        }
+    }
+}
 
 @Composable
 private fun BarAction(label: String, danger: Boolean = false, onClick: () -> Unit) {
