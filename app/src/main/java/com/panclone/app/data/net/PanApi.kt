@@ -131,6 +131,8 @@ class PanApi(private val cookieProvider: () -> String) {
                 "app_id" to APP_ID,
             ),
         )
+        if (text.isBlank()) android.util.Log.w("PanApi", "list blank for dir=$dir")
+        else android.util.Log.i("PanApi", "list dir=$dir: " + text.take(200))
         return parse<FileListResponse>(text)
             ?: FileListResponse(errno = -1, showMsg = if (text.isBlank()) "网络请求失败" else "响应解析失败")
     }
@@ -148,6 +150,7 @@ class PanApi(private val cookieProvider: () -> String) {
             "/api/user/getinfo",
             mapOf("clienttype" to "0", "app_id" to APP_ID, "web" to "1"),
         )
+        android.util.Log.i("PanApi", "getinfo raw: " + text.take(600))
         return parse<UserInfoResponse>(text) ?: UserInfoResponse(errno = -1, showMsg = "响应解析失败")
     }
 

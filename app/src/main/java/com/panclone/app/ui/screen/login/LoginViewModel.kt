@@ -40,9 +40,14 @@ class LoginViewModel : ViewModel() {
                 _state.value = LoginState.Error("登录态无效或已过期，请重新登录")
                 return@launch
             }
-            session.userName = info.netdiskName.ifBlank { info.baiduName }
-            session.avatarUrl = if (info.avatarUrl.startsWith("http")) info.avatarUrl else "https:${info.avatarUrl}"
-            session.uk = info.uk
+            // getinfo 偶尔返回空名字，此时保留已有值，不覆盖成空
+            val name = info.netdiskName.ifBlank { info.baiduName }
+            if (name.isNotBlank()) session.userName = name
+            if (info.avatarUrl.isNotBlank()) {
+                session.avatarUrl =
+                    if (info.avatarUrl.startsWith("http")) info.avatarUrl else "https:${info.avatarUrl}"
+            }
+            if (info.uk > 0) session.uk = info.uk
             _state.value = LoginState.Success
         }
     }
