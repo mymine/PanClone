@@ -12,13 +12,21 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * 全接口诊断：一次跑完 列表 / 取值链 / 新建 / 重命名 / 删除 / 上传。
- * 结果写 logcat(tag=PanDiag) 和 filesDir/diag.txt。
+ * 网络层全链路实测 v2。
+ *
+ * 覆盖：
+ *  - bdstoken / 列表
+ *  - 下载：locatedownload 取直链 → Range 拉字节（带 cookie/不带 cookie/浏览器UA/官方UA）→ 双段并发
+ *  - 上传：/api/precreate → pcs/superfile2 → /api/create → 列表确认 → locatedownload 回读校验内容 → 删除清理
+ *  - 新建/删除/重命名（含 lib.zip.txt 恢复检查）
+ *
+ * 结果打 logcat(tag=PanDiag) 并落盘 filesDir/diag.txt。
  */
 object Diag {
     private const val TAG = "PanDiag"
     private const val PAN = "https://pan.baidu.com"
     private const val PCS = "https://d.pcs.baidu.com/rest/2.0/pcs/file"
+    private const val PCS_UP = "https://d.pcs.baidu.com/rest/2.0/pcs/superfile2"
     private const val UA_WEB =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
     private const val UA_PCS =
@@ -34,79 +42,45 @@ object Diag {
     fun run(ctx: Context) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val session = App.instance.session
-                val cookie = session.cookie
-                log("=== cookie: len=${cookie.length} BDUSS=${cookie.contains("BDUSS")} ===")
-
+                val cookie = App.instance.session.cookie
+                log("=== cookie len=${cookie.length} BDUSS=${cookie.contains("BDUSS")} ===")
                 val token = bdstoken(cookie)
-                log("1) bdstoken = $token")
-
-                // 0) 恢复：上次诊断把 /lib.zip 改成了 .txt 且没改回 —— 先还原
-                runCatching {
-                    val lt = get("$PAN/api/list?dir=%2F&order=name&desc=0&num=100&page=1&web=1&clienttype=0&app_id=250528", cookie)
-                    val arr = org.json.JSONObject(lt).optJSONArray("list")
-                    var hasTxt = false; var hasZip = false
-                    if (arr != null) for (i in 0 until arr.length()) {
-                        val n = arr.optJSONObject(i)?.optString("server_filename").orEmpty()
-                        if (n == "lib.zip.txt") hasTxt = true
-                        if (n == "lib.zip") hasZip = true
-                    }
-                    if (hasTxt && !hasZip) {
-                        val rn = rename("/lib.zip.txt", "lib.zip", token, cookie)
-                        log("0) RESTORE /lib.zip.txt -> lib.zip => errno0=${rn.isBlank()}")
-                    } else log("0) no restore needed (hasTxt=$hasTxt hasZip=$hasZip)")
-                }
-
-                // ---------- 列表 ----------
-                val listText = get("$PAN/api/list?dir=%2F&order=time&desc=1&num=100&page=1&web=1&clienttype=0&app_id=250528", cookie)
-                val arr = org.json.JSONObject(listText).optJSONArray("list")
-                var filePath = ""; var fileName = ""; var fileMd5 = ""; var fileFsid = 0L
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        if (o.optInt("isdir", 0) == 0) {
-                            filePath = o.optString("path"); fileName = o.optString("server_filename")
-                            fileMd5 = o.optString("md5"); fileFsid = o.optLong("fs_id")
-                            break
-                        }
-                    }
-                }
-                log("2) list ok, sample file: $fileName | $filePath | md5=$fileMd5")
-                if (filePath.isBlank()) { log("!! 没有文件可测"); flush(ctx); return@launch }
+                log("1) bdstoken=$token")
+                restoreLibZip(cookie, token)
 
                 val dev = devId()
 
-                // ---------- 取链 A：locatedownload by path ----------
-                log("3) A locatedownloadByPath => " + locatedownloadByPath(filePath, dev, cookie).take(320))
+                // ================= 下载链路 =================
+                val dl = locatedownloadByPath("/lib.zip", dev, cookie)
+                val dlUrl = Regex("\"url\":\"([^\"]+)\"").find(dl)?.groupValues?.get(1)?.replace("\\/", "/") ?: ""
+                log("2) locatedownload => ${if (dlUrl.isNotBlank()) "拿到直链 ${dlUrl.take(90)}..." else "失败: ${dl.take(200)}"}")
 
-                // ---------- 取链 B：改 .txt 走 txt 预览通道 ----------
-                val testDir = "/_diag_" + System.currentTimeMillis() / 1000
-                val cr = createFolder(testDir, token, cookie)
-                log("4) createFolder($testDir) => $cr")
-                if (cr.contains("\"errno\":0")) {
-                    // copy 一个文件进去（用 filemanager copy）
-                    val cp = copyFile(filePath, testDir, token, cookie)
-                    log("5) copy => $cp")
+                if (dlUrl.isNotBlank()) {
+                    val a = rangeGet(dlUrl, cookie, UA_PCS, 0, 65535)
+                    log("3) 下载 netdiskUA+cookie => code=${a.first} bytes=${a.second}")
+                    val b = rangeGet(dlUrl, cookie, UA_WEB, 0, 65535)
+                    log("4) 下载 browserUA+cookie => code=${b.first} bytes=${b.second}")
+                    val c = rangeGet(dlUrl, "", UA_PCS, 0, 65535)
+                    log("5) 下载 netdiskUA无cookie => code=${c.first} bytes=${c.second}")
+
+                    // 双段并发
+                    var r1 = Pair(0, 0)
+                    var r2 = Pair(0, 0)
+                    val t1 = Thread { r1 = rangeGet(dlUrl, cookie, UA_PCS, 0, 65535) }
+                    val t2 = Thread { r2 = rangeGet(dlUrl, cookie, UA_PCS, 65536, 131071) }
+                    t1.start(); t2.start(); t1.join(); t2.join()
+                    log("6) 双段并发 => seg1 code=${r1.first} bytes=${r1.second} | seg2 code=${r2.first} bytes=${r2.second}")
                 }
 
-                // ---------- 新建目录测试 ----------
-                val t2 = "/_diag2_" + System.currentTimeMillis() / 1000
-                log("6) createFolder2($t2) => " + createFolder(t2, token, cookie))
-                log("7) delete($t2) => " + delete(listOf(t2), token, cookie))
-                log("8) delete($testDir) => " + delete(listOf(testDir), token, cookie))
+                // ================= 上传链路 =================
+                uploadRoundtrip(token, cookie, dev)
 
-                // ---------- 重命名测试（用真实文件，改完马上改回）----------
-                if (fileName.isNotBlank()) {
-                    val r1 = rename(filePath, fileName + ".txt", token, cookie)
-                    log("9) rename->.txt => $r1")
-                    if (r1.isBlank()) {
-                        log("10) locatedownload(txt) => " + locatedownloadByPath(filePath + ".txt", dev, cookie).take(300))
-                        log("11) rename back => " + rename(filePath + ".txt", fileName, token, cookie))
-                    }
-                }
-
-                // ---------- 上传测试 ----------
-                log("12) upload => " + uploadTest(token, cookie, dev))
+                // ================= 新建/删除回归 =================
+                val t2 = "/_diag2_${System.currentTimeMillis() / 1000}"
+                val cr = createFolder(t2, token, cookie)
+                log("7) createFolder => errno0=${errno0(cr)}")
+                val del = delete(listOf(t2), token, cookie)
+                log("8) delete => errno0=${errno0(del)}")
 
             } catch (t: Throwable) {
                 log("EX: ${t.message}")
@@ -115,10 +89,233 @@ object Diag {
         }
     }
 
-    private fun flush(ctx: Context) {
-        runCatching { File(ctx.filesDir, "diag.txt").writeText(sb.toString()) }
-        log("=== done ===")
+    /** 上传 roundtrip：precreate → superfile2 → create → 列表确认 → 回读校验 → 删除 */
+    private fun uploadRoundtrip(token: String, cookie: String, dev: String) {
+        val size = 512 * 1024
+        val data = ByteArray(size) { ((it * 31 + 7) % 251).toByte() }
+        val md5 = md5hex(data)
+        val path = "/_diag_upload_${System.currentTimeMillis()}.txt"
+
+        // 1) 预创建（web 接口）
+        val pre = post(
+            "$PAN/api/precreate?app_id=250528&channel=chunlei&clienttype=0&web=1",
+            "path=${enc(path)}&size=$size&autoinit=1&rtype=2&block_list=${enc("[\"$md5\"]")}",
+            cookie, UA_PCS,
+        )
+        log("u1) precreate => ${pre.take(260)}")
+        val preErr = runCatching { org.json.JSONObject(pre).optInt("errno", -1) }.getOrDefault(-1)
+        if (preErr != 0) { log("u1) 预创建失败 errno=$preErr"); return }
+        val uploadid = Regex("\"uploadid\":\"([^\"]+)\"").find(pre)?.groupValues?.get(1).orEmpty()
+        val rapid = Regex("\"return_type\":(\\d+)").find(pre)?.groupValues?.get(1) == "2"
+        if (rapid) { log("u1) 秒传命中，无需分片"); }
+
+        // 2) 分片上传（单片）
+        if (!rapid) {
+            val upUrl = "$PCS_UP?method=upload&app_id=250528&type=tmpfile&partseq=0" +
+                "&uploadid=${enc(uploadid)}&path=${enc(path)}"
+            val up = multipart(upUrl, data, cookie, UA_PCS)
+            log("u2) superfile2 => ${up.take(260)}")
+        }
+
+        // 3) 创建文件
+        val cr = post(
+            "$PAN/api/create?app_id=250528&channel=chunlei&clienttype=0&web=1&bdstoken=${enc(token)}",
+            "path=${enc(path)}&size=$size&uploadid=${enc(uploadid)}&block_list=${enc("[\"$md5\"]")}&rtype=2",
+            cookie, UA_PCS,
+        )
+        log("u3) create => ${cr.take(260)}")
+        if (!errno0(cr)) { log("u3) 创建失败"); return }
+
+        // 4) 列表确认（rtype=2 重名会自动改名，所以按前缀找）
+        val lt = get("$PAN/api/list?dir=%2F&order=time&desc=1&num=100&page=1&web=1&clienttype=0&app_id=250528", cookie)
+        var actualPath = ""
+        runCatching {
+            val arr = org.json.JSONObject(lt).optJSONArray("list")
+            if (arr != null) for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val p = o.optString("path", "")
+                if (p.startsWith("/_diag_upload_")) { actualPath = p; break }
+            }
+        }
+        log("u4) 列表确认 => ${actualPath.ifBlank { "未找到!" }}")
+        if (actualPath.isBlank()) return
+
+        // 5) 回读校验：locatedownload → Range 拉 32 字节 → 与上传内容比对
+        val dl = locatedownloadByPath(actualPath, dev, cookie)
+        val upLink = Regex("\"url\":\"([^\"]+)\"").find(dl)?.groupValues?.get(1)?.replace("\\/", "/") ?: ""
+        if (upLink.isBlank()) { log("u5) 回读取链失败: ${dl.take(160)}"); cleanup(listOf(actualPath), token, cookie); return }
+        val rb = rangeGetBytes(upLink, cookie, UA_PCS, 0, 31)
+        val body = rb.second
+        val match = body != null && body.size == 32 &&
+            body.toList() == data.copyOfRange(0, 32).toList()
+        log("u5) 回读校验 => code=${rb.first} bytes=${body?.size ?: 0} 内容一致=$match")
+
+        // 6) 清理
+        cleanup(listOf(actualPath), token, cookie)
     }
+
+    private fun cleanup(paths: List<String>, token: String, cookie: String) {
+        val del = delete(paths, token, cookie)
+        log("u6) delete => errno0=${errno0(del)}")
+    }
+
+    /** 恢复：上次诊断可能把 /lib.zip 留成了 .txt */
+    private fun restoreLibZip(cookie: String, token: String) {
+        runCatching {
+            val lt = get("$PAN/api/list?dir=%2F&order=name&desc=0&num=100&page=1&web=1&clienttype=0&app_id=250528", cookie)
+            val arr = org.json.JSONObject(lt).optJSONArray("list")
+            var hasTxt = false; var hasZip = false
+            if (arr != null) for (i in 0 until arr.length()) {
+                val n = arr.optJSONObject(i)?.optString("server_filename").orEmpty()
+                if (n == "lib.zip.txt") hasTxt = true
+                if (n == "lib.zip") hasZip = true
+            }
+            if (hasTxt && !hasZip) {
+                val rn = rename("/lib.zip.txt", "lib.zip", token, cookie)
+                log("0) RESTORE /lib.zip.txt => errno0=${errno0(rn)}")
+            } else log("0) restore check: hasTxt=$hasTxt hasZip=$hasZip（无需恢复）")
+        }
+    }
+
+    // ==================== 接口封装 ====================
+
+    private fun bdstoken(cookie: String): String {
+        val t = get("$PAN/api/gettemplatevariable?fields=%5B%22bdstoken%22%5D&clienttype=0&app_id=250528&web=1", cookie, UA_WEB)
+        return Regex("\"bdstoken\":\"([^\"]+)\"").find(t)?.groupValues?.get(1).orEmpty()
+    }
+
+    private fun createFolder(path: String, token: String, cookie: String): String {
+        val u = "$PAN/api/create?isdir=1&rtype=1&channel=chunlei&web=1&app_id=250528&clienttype=0&bdstoken=${enc(token)}"
+        val body = "path=${enc(path)}&isdir=1&block_list=%5B%5D&name=${enc(path.substringAfterLast('/'))}"
+        return post(u, body, cookie, UA_WEB)
+    }
+
+    private fun delete(paths: List<String>, token: String, cookie: String): String {
+        val u = "$PAN/api/filemanager?opera=delete&async=1&onnest=fail&channel=chunlei&web=1&app_id=250528&clienttype=0&bdstoken=${enc(token)}"
+        val fl = org.json.JSONArray()
+        paths.forEach { fl.put(it) }
+        return post(u, "filelist=${enc(fl.toString())}", cookie, UA_WEB)
+    }
+
+    private fun rename(path: String, newName: String, token: String, cookie: String): String {
+        val u = "$PAN/api/filemanager?opera=rename&async=2&onnest=fail&channel=chunlei&web=1&app_id=250528&clienttype=0&bdstoken=${enc(token)}"
+        val fl = org.json.JSONArray().put(
+            org.json.JSONObject().put("path", path).put("newname", newName).put("isdir", 0)
+        )
+        val r = post(u, "filelist=${enc(fl.toString())}", cookie, UA_WEB)
+        Log.i(TAG, "rename raw=${r.take(160)}")
+        return r
+    }
+
+    /** 预览通道取链：只给 path + use=1 */
+    private fun locatedownloadByPath(path: String, dev: String, cookie: String): String {
+        val rand = (1..40).map { "0123456789abcdef".random() }.joinToString("")
+        val url = "$PCS?app_id=250528&method=locatedownload&check_blue=1&es=1&esl=1" +
+            "&path=${enc(path)}" +
+            "&ver=4.0&dtype=1&err_ver=1.0&ehps=1&eck=1&vip=0&clienttype=17" +
+            "&version=2.2.91.74&time=${System.currentTimeMillis() / 1000}&rand=$rand" +
+            "&devuid=${enc(dev)}&channel=0&version_app=12.1.3&apn_id=0_-1" +
+            "&freeisp=0&queryfree=0&cuid=${enc(dev)}&use=1"
+        return postPcs(url, cookie)
+    }
+
+    // ==================== HTTP ====================
+
+    private fun openBase(url: String, cookie: String, ua: String): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", ua)
+            setRequestProperty("Accept", "*/*")
+            setRequestProperty("Accept-Encoding", "identity")
+            if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
+            setRequestProperty("Referer", "$PAN/disk/home")
+        }
+
+    private fun get(url: String, cookie: String, ua: String = UA_WEB): String = runCatching {
+        val c = openBase(url, cookie, ua)
+        val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+        s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+    }.getOrElse { "EX: ${it.message}" }
+
+    private fun post(url: String, body: String, cookie: String, ua: String): String = runCatching {
+        val c = openBase(url, cookie, ua).apply {
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        }
+        c.outputStream.use { it.write(body.toByteArray()) }
+        val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+        s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+    }.getOrElse { "EX: ${it.message}" }
+
+    /** PCS 接口：body 必须是一个空格（照抓包） */
+    private fun postPcs(url: String, cookie: String): String = runCatching {
+        val c = openBase(url, cookie, UA_PCS).apply {
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+        }
+        c.outputStream.use { it.write(" ".toByteArray()) }
+        val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+        s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+    }.getOrElse { "EX: ${it.message}" }
+
+    private fun rangeGet(url: String, cookie: String, ua: String, start: Long, end: Long): Pair<Int, Int> {
+        val r = rangeGetBytes(url, cookie, ua, start, end)
+        return r.first to (r.second?.size ?: 0)
+    }
+
+    private fun rangeGetBytes(url: String, cookie: String, ua: String, start: Long, end: Long): Pair<Int, ByteArray?> = runCatching {
+        val c = openBase(url, cookie, ua)
+        c.setRequestProperty("Range", "bytes=$start-$end")
+        val code = c.responseCode
+        val s = if (code in 200..299) c.inputStream else null
+        val buf = s?.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val tmp = ByteArray(32 * 1024)
+            var n: Int
+            var total = 0
+            val want = (end - start + 1).toInt()
+            while (total < want) {
+                n = input.read(tmp, 0, minOf(tmp.size, want - total))
+                if (n <= 0) break
+                out.write(tmp, 0, n)
+                total += n
+            }
+            out.toByteArray()
+        }
+        code to buf
+    }.getOrElse { 0 to null }
+
+    private fun multipart(url: String, data: ByteArray, cookie: String, ua: String): String = runCatching {
+        val boundary = "----PanClone${System.currentTimeMillis()}"
+        val c = openBase(url, cookie, ua).apply {
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        }
+        c.outputStream.use { os ->
+            os.write("--$boundary\r\n".toByteArray())
+            os.write("Content-Disposition: form-data; name=\"file\"; filename=\"blob\"\r\n".toByteArray())
+            os.write("Content-Type: application/octet-stream\r\n\r\n".toByteArray())
+            os.write(data)
+            os.write("\r\n--$boundary--\r\n".toByteArray())
+        }
+        val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+        s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
+    }.getOrElse { "EX: ${it.message}" }
+
+    // ==================== 杂项 ====================
+
+    private fun errno0(body: String): Boolean =
+        runCatching { org.json.JSONObject(body).optInt("errno", -1) == 0 }.getOrDefault(false)
+
+    private fun md5hex(b: ByteArray): String =
+        java.security.MessageDigest.getInstance("MD5").digest(b).joinToString("") { String.format("%02x", it) }
+
+    private fun enc(v: String): String = URLEncoder.encode(v, "UTF-8")
 
     private fun devId(): String {
         val prefs = App.instance.getSharedPreferences("device", 0)
@@ -129,167 +326,8 @@ object Diag {
         }
     }
 
-    private fun bdstoken(cookie: String): String {
-        val t = get("$PAN/api/gettemplatevariable?fields=%5B%22bdstoken%22%5D&clienttype=0&app_id=250528&web=1", cookie)
-        return Regex("\"bdstoken\":\"([^\"]+)\"").find(t)?.groupValues?.get(1).orEmpty()
+    private fun flush(ctx: Context) {
+        runCatching { File(ctx.filesDir, "diag.txt").writeText(sb.toString()) }
+        log("=== done ===")
     }
-
-    // ---------------- 各接口 ----------------
-
-    private fun createFolder(path: String, token: String, cookie: String): String {
-        val u = "$PAN/api/create?isdir=1&rtype=1&channel=chunlei&web=1&app_id=250528&clienttype=0&bdstoken=" +
-            URLEncoder.encode(token, "UTF-8")
-        val body = "path=" + URLEncoder.encode(path, "UTF-8") +
-            "&isdir=1&block_list=%5B%5D&name=" + URLEncoder.encode(path.substringAfterLast('/'), "UTF-8")
-        return post(u, body, cookie)
-    }
-
-    private fun delete(paths: List<String>, token: String, cookie: String): String {
-        val u = "$PAN/api/filemanager?opera=delete&async=1&onnest=fail&channel=chunlei&web=1&app_id=250528&clienttype=0&bdstoken=" +
-            URLEncoder.encode(token, "UTF-8")
-        val fl = org.json.JSONArray()
-        paths.forEach { fl.put(it) }
-        return post(u, "filelist=" + URLEncoder.encode(fl.toString(), "UTF-8"), cookie)
-    }
-
-    private fun copyFile(path: String, dest: String, token: String, cookie: String): String {
-        val u = "$PAN/api/filemanager?opera=copy&async=1&onnest=fail&channel=chunlei&web=1&app_id=250528&clienttype=0&bdstoken=" +
-            URLEncoder.encode(token, "UTF-8")
-        val fl = org.json.JSONArray().put(
-            org.json.JSONObject().put("path", path).put("dest", dest).put("newname", path.substringAfterLast('/'))
-        )
-        return post(u, "filelist=" + URLEncoder.encode(fl.toString(), "UTF-8"), cookie)
-    }
-
-    private fun rename(path: String, newName: String, token: String, cookie: String): String {
-        val u = "$PAN/api/filemanager?opera=rename&async=2&onnest=fail&channel=chunlei&web=1&app_id=250528&clienttype=0&bdstoken=" +
-            URLEncoder.encode(token, "UTF-8")
-        val fl = org.json.JSONArray().put(
-            org.json.JSONObject().put("path", path).put("newname", newName).put("isdir", 0)
-        )
-        val r = post(u, "filelist=" + URLEncoder.encode(fl.toString(), "UTF-8"), cookie)
-        Log.i(TAG, "rename raw=$r")
-        return runCatching {
-            val j = org.json.JSONObject(r)
-            if (j.optInt("errno", -1) == 0) "" else r
-        }.getOrDefault(r)
-    }
-
-    private fun locatedownloadByPath(path: String, dev: String, cookie: String): String {
-        val rand = (1..40).map { "0123456789abcdef".random() }.joinToString("")
-        val url = "$PCS?app_id=250528&method=locatedownload&check_blue=1&es=1&esl=1" +
-            "&path=" + URLEncoder.encode(path, "UTF-8") +
-            "&ver=4.0&dtype=1&err_ver=1.0&ehps=1&eck=1&vip=0&clienttype=17" +
-            "&version=2.2.91.74&time=" + (System.currentTimeMillis() / 1000) + "&rand=$rand" +
-            "&devuid=" + URLEncoder.encode(dev, "UTF-8") + "&channel=0&version_app=12.1.3&apn_id=0_-1" +
-            "&freeisp=0&queryfree=0&cuid=" + URLEncoder.encode(dev, "UTF-8") + "&use=1"
-        return postPcs(url, cookie)
-    }
-
-    /** 上传：precreate → superfile2 → create */
-    private fun uploadTest(token: String, cookie: String, dev: String): String {
-        val data = ByteArray(1024) { 'A'.code.toByte() }
-        val md5Hex = md5(data)
-        val pid = data.map { String.format("%02x", it) }.joinToString("")
-        val path = "/_diag_upload_" + System.currentTimeMillis() + ".txt"
-
-        // 1) precreate
-        val pre = post(
-            "$PAN/rest/2.0/xpan/file?method=precreate&app_id=250528&channel=chunlei&web=1&clienttype=0&bdstoken=" +
-                URLEncoder.encode(token, "UTF-8"),
-            "path=" + URLEncoder.encode(path, "UTF-8") +
-                "&size=" + data.size +
-                "&isdir=0&autoinit=1&rtype=3" +
-                "&block_list=" + URLEncoder.encode("[\"$md5Hex\"]", "UTF-8"),
-            cookie
-        )
-        Log.i(TAG, "precreate => $pre")
-        val upId = Regex("\"uploadid\":\"([^\"]+)\"").find(pre)?.groupValues?.get(1).orEmpty()
-        val returnType = Regex("\"return_type\":(\\d+)").find(pre)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-        if (returnType == 2) return "秒传成功 precreate=$pre"
-
-        // 2) superfile2 上传
-        val upUrl = "$PAN/rest/2.0/xpan/file?method=superfile2&app_id=250528&channel=chunlei&web=1&clienttype=0" +
-            "&uploadid=" + URLEncoder.encode(upId, "UTF-8") +
-            "&path=" + URLEncoder.encode(path, "UTF-8") + "&partseq=0"
-        val up = multipart(upUrl, data, "file", cookie)
-        Log.i(TAG, "superfile2 => ${up.take(300)}")
-
-        // 3) create
-        val cr = post(
-            "$PAN/rest/2.0/xpan/file?method=create&app_id=250528&channel=chunlei&web=1&clienttype=0&bdstoken=" +
-                URLEncoder.encode(token, "UTF-8"),
-            "path=" + URLEncoder.encode(path, "UTF-8") +
-                "&size=" + data.size + "&isdir=0&rtype=3&uploadid=" + URLEncoder.encode(upId, "UTF-8") +
-                "&block_list=" + URLEncoder.encode("[\"$md5Hex\"]", "UTF-8"),
-            cookie
-        )
-        return "pre=$pre || up=${up.take(200)} || create=$cr"
-    }
-
-    private fun md5(b: ByteArray): String {
-        val d = java.security.MessageDigest.getInstance("MD5").digest(b)
-        return d.joinToString("") { String.format("%02x", it) }
-    }
-
-    // ---------------- HTTP ----------------
-
-    private fun open(url: String, cookie: String, pcs: Boolean): HttpURLConnection =
-        (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 30000
-            instanceFollowRedirects = true
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", if (pcs) UA_PCS else UA_WEB)
-            setRequestProperty("Accept", "*/*")
-            setRequestProperty("Accept-Encoding", "identity")
-            if (cookie.isNotBlank()) setRequestProperty("Cookie", cookie)
-            setRequestProperty("Referer", "$PAN/disk/home")
-        }
-
-    private fun get(url: String, cookie: String): String = runCatching {
-        val c = open(url, cookie, false)
-        val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
-        s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
-    }.getOrElse { "EX: ${it.message}" }
-
-    private fun post(url: String, body: String, cookie: String): String = runCatching {
-        val c = open(url, cookie, false).apply {
-            requestMethod = "POST"
-            doOutput = true
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-        }
-        c.outputStream.use { it.write(body.toByteArray()) }
-        val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
-        s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
-    }.getOrElse { "EX: ${it.message}" }
-
-    private fun postPcs(url: String, cookie: String): String = runCatching {
-        val c = open(url, cookie, true).apply {
-            requestMethod = "POST"
-            doOutput = true
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-        }
-        c.outputStream.use { it.write(" ".toByteArray()) }
-        val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
-        "HTTP${c.responseCode} " + (s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty())
-    }.getOrElse { "EX: ${it.message}" }
-
-    private fun multipart(url: String, data: ByteArray, field: String, cookie: String): String = runCatching {
-        val boundary = "----PanClone" + System.currentTimeMillis()
-        val c = open(url, cookie, false).apply {
-            requestMethod = "POST"
-            doOutput = true
-            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-        }
-        c.outputStream.use { os ->
-            os.write("--$boundary\r\n".toByteArray())
-            os.write("Content-Disposition: form-data; name=\"$field\"; filename=\"blob\"\r\n".toByteArray())
-            os.write("Content-Type: application/octet-stream\r\n\r\n".toByteArray())
-            os.write(data)
-            os.write("\r\n--$boundary--\r\n".toByteArray())
-        }
-        val s = if (c.responseCode in 200..299) c.inputStream else c.errorStream
-        "HTTP${c.responseCode} " + (s?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty())
-    }.getOrElse { "EX: ${it.message}" }
 }
