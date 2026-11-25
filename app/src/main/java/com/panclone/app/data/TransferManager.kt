@@ -180,10 +180,16 @@ class TransferManager(
     private suspend fun downloadChunked(taskId: String, task: TransferTask, url0: String, part: File, startPos: Long, total: Long) {
         val urlRef = java.util.concurrent.atomic.AtomicReference(url0)
         val threads = threads().coerceIn(1, 1280)
+        // 大文件（≥64MB）实测：CDN 对多线程限流极严（>8 并发主动断连 IncompleteRead），
+        // 强行高并发会全块失败；降级到 PanNative 验证过的安全参数（窗口 8 × 256KB）。
+        // 小文件不限流，用户设置的高并发正常生效。
+        val large = total >= 64L * 1024 * 1024
+        val threads2 = if (large) minOf(threads, 8) else threads
         val chunk = when {
-            threads <= 64 -> 256L * 1024
-            threads <= 256 -> 128L * 1024
-            threads <= 512 -> 64L * 1024
+            large -> 256L * 1024
+            threads2 <= 64 -> 256L * 1024
+            threads2 <= 256 -> 128L * 1024
+            threads2 <= 512 -> 64L * 1024
             else -> 32L * 1024
         }
         val counter = AtomicLong(startPos)
@@ -216,7 +222,7 @@ class TransferManager(
 
         coroutineScope {
             // 生产者：持续把块任务丢进窗口队列（容量=并发数）
-            val queue = Channel<Deferred<ChunkRes>>(capacity = threads)
+            val queue = Channel<Deferred<ChunkRes>>(capacity = threads2)
             launch {
                 var next = startPos
                 try {
