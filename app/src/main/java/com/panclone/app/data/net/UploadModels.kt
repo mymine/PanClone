@@ -3,7 +3,7 @@ package com.panclone.app.data.net
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** xpan 预创建上传响应 */
+/** 预创建上传响应（web /api/precreate 同款） */
 @Serializable
 data class PrecreateResponse(
     @SerialName("errno") val errno: Int = -1,

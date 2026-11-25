@@ -36,7 +36,7 @@ class PlayerViewModel : ViewModel() {
         _state.value = PlayerUiState(title = file.name, preparing = true)
         startPositionMs = app.session.let { prefsProgress(file.fsId) }
         viewModelScope.launch {
-            when (val r = repo.dlink(file.fsId)) {
+            when (val r = repo.dlink(file.path)) {
                 is FileRepository.Result.Ok -> {
                     url = r.data
                     _state.value = _state.value.copy(preparing = false)

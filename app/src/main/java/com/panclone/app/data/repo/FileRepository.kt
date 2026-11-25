@@ -70,9 +70,9 @@ class FileRepository(private val api: PanApi) {
             else Result.Err(api.errnoMessage(r.errno, r.showMsg), api.isAuthError(r.errno))
         }
 
-    suspend fun dlink(fsId: Long): Result<String> = withContext(Dispatchers.IO) {
-        val list = api.dlink(listOf(fsId))
-        list.firstOrNull()?.let { Result.Ok(it) } ?: Result.Err("获取直链失败")
+    suspend fun dlink(path: String): Result<String> = withContext(Dispatchers.IO) {
+        val url = api.locatedownload(path)
+        if (url.isNotBlank()) Result.Ok(url) else Result.Err("获取直链失败")
     }
 
     companion object {

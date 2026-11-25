@@ -41,7 +41,7 @@ class PreviewViewModel : ViewModel() {
                 val thumb = file.thumbs?.url3?.ifBlank { null }
                     ?: file.thumbs?.url2?.ifBlank { null }
                     ?: file.thumbs?.url1?.ifBlank { null }
-                when (val r = repo.dlink(file.fsId)) {
+                when (val r = repo.dlink(file.path)) {
                     is FileRepository.Result.Ok -> _state.value =
                         _state.value.copy(loading = false, imageUrl = r.data)
                     is FileRepository.Result.Err -> {
@@ -57,7 +57,7 @@ class PreviewViewModel : ViewModel() {
             }
 
             if (isText) {
-                when (val r = repo.dlink(file.fsId)) {
+                when (val r = repo.dlink(file.path)) {
                     is FileRepository.Result.Ok -> {
                         val text = fetchText(r.data).take(200_000)
                         _state.value = _state.value.copy(loading = false, textContent = text)

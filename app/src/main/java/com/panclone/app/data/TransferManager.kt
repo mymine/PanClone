@@ -4,7 +4,6 @@ import android.content.Context
 import com.panclone.app.data.model.TransferKind
 import com.panclone.app.data.model.TransferState
 import com.panclone.app.data.model.TransferTask
-import com.panclone.app.data.net.BaiduPan
 import com.panclone.app.data.net.PanApi
 import com.panclone.app.data.store.SessionStore
 import kotlinx.coroutines.CoroutineScope
@@ -16,10 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
@@ -27,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * 传输任务管理：多线程 Range 分段下载 + 断点续传；上传走 xpan 分片接口。
+ * 传输任务管理：多线程 Range 分段下载 + 断点续传；上传走 web 三步链（precreate → superfile2 → create）。
  * 任务持久化到 filesDir/transfers.json。
  */
 class TransferManager(
@@ -138,15 +134,9 @@ class TransferManager(
 
     /** 分段下载：part 文件按段预分配，每段用 Range 续传，按 part 已有长度跳过 */
     private suspend fun download(taskId: String, task: TransferTask) {
-        val fsId = fsIds[task.remotePath] ?: 0L
-        // 优先 filemetas（web 端预览/下载同源，返回带签名直链）
-        val url = api.fileMetasDlink(listOf(fsId)).firstOrNull()
-            ?: api.dlink(listOf(fsId)).firstOrNull()
-            ?: run {
-                // 回退：native 取链
-                val d = BaiduPan.downloadUrl(fsId.toString(), session.cookie)
-                if (d.ok) d.url else throw IllegalStateException("获取直链失败，可能登录已失效")
-            }
+        // PCS locatedownload 取带签名 CDN 直链（实测全链路通过）
+        val url = api.locatedownload(task.remotePath)
+        if (url.isBlank()) throw IllegalStateException("获取直链失败，可能登录已失效")
         val target = File(task.localPath)
         val part = File("${task.localPath}.part")
         val total = task.size.coerceAtLeast(1)
@@ -204,44 +194,14 @@ class TransferManager(
         update(taskId) { it.copy(done = total) }
     }
 
-    /** 上传：xpan 预创建 + 分片 PUT，4MB 一片 */
+    /** 上传：web 三步链 precreate → superfile2 → create（4MB/片，支持秒传） */
     private suspend fun upload(taskId: String, task: TransferTask) {
         val local = File(task.localPath)
         if (!local.exists()) throw IllegalStateException("本地文件不存在")
-        val size = local.length()
-        val remoteDir = task.remotePath.substringBeforeLast('/').ifEmpty { "/" }
-        val blockSize = PanApi.BLOCK_SIZE
-
-        val pre = api.xpanPrecreate(task.remotePath, size, remoteDir)
-        if (pre.errno != 0) throw IllegalStateException("创建上传任务失败: ${pre.showMsg}")
-        val uploadId = pre.uploadId
-        // 秒传命中，直接完成
-        if (pre.returnType == 2) {
-            update(taskId) { it.copy(state = TransferState.DONE, done = size) }
-            return
+        api.uploadFile(task.remotePath, local) { n ->
+            update(taskId) { it.copy(done = n) }
         }
-
-        var offset = 0L
-        local.inputStream().use { input ->
-            while (offset < size) {
-                val want = minOf(blockSize, size - offset).toInt()
-                val buf = ByteArray(want)
-                var read = 0
-                while (read < want) {
-                    val n = input.read(buf, read, want - read)
-                    if (n <= 0) break
-                    read += n
-                }
-                val part = buf.copyOf(read)
-                val localFile = File(context.cacheDir, "upload-part")
-                localFile.writeBytes(part)
-                val ok = api.xpanUpload(uploadId, task.remotePath, offset, localFile)
-                if (!ok) throw IllegalStateException("分片上传失败 @$offset")
-                offset += read
-                update(taskId) { it.copy(done = offset) }
-            }
-        }
-        api.xpanCreate(task.remotePath, size, uploadId, remoteDir)
+        update(taskId) { it.copy(done = local.length()) }
     }
 
     private fun uniqueFile(dir: File, name: String): File {

@@ -1,8 +1,6 @@
 package com.panclone.app.data.net
 
-import com.panclone.app.data.model.DlinkResponse
 import com.panclone.app.data.model.FileListResponse
-import com.panclone.app.data.model.FileMetasResponse
 import com.panclone.app.data.model.QuotaResponse
 import com.panclone.app.data.model.ShareResponse
 import com.panclone.app.data.model.SimpleResponse
@@ -14,10 +12,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,9 +52,17 @@ class PanApi(private val cookieProvider: () -> String) {
     companion object {
         const val UA =
             "netdisk;P2SP;3.0.0;android-android;12;JSbridge4.4.0;jointBridge;1.1.0;"
+        /** PCS 接口（locatedownload / superfile2 / precreate / create）实测可用的客户端 UA */
+        const val UA_PCS =
+            "netdisk;P2SP;2.2.91.74;netdisk;12.1.3;android-android;12;JSbridge4.4.0;jointBridge;1.1.0;"
+        /** 浏览器 UA（gettemplatevariable 用） */
+        const val UA_WEB =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
         const val BLOCK_SIZE = 4L * 1024 * 1024
         private const val BASE = "https://pan.baidu.com"
         private const val APP_ID = "250528"
+        private const val PCS_FILE = "https://d.pcs.baidu.com/rest/2.0/pcs/file"
+        private const val PCS_UPLOAD = "https://d.pcs.baidu.com/rest/2.0/pcs/superfile2"
     }
 
     private fun auth(): String = cookieProvider()
@@ -176,27 +186,6 @@ class PanApi(private val cookieProvider: () -> String) {
             ),
         )
         return parse<FileListResponse>(text) ?: FileListResponse(errno = -1, showMsg = "响应解析失败")
-    }
-
-    /** 获取下载直链（有时效） */
-    suspend fun dlink(fsIds: List<Long>): List<String> {
-        val ids = fsIds.joinToString(",")
-        val text = get(
-            "/api/download",
-            mapOf(
-                "sign" to "0",
-                "timestamp" to (System.currentTimeMillis() / 1000).toString(),
-                "fidlist" to "[$ids]",
-                "type" to "dlink",
-                "channel" to "chunlei",
-                "web" to "1",
-                "clienttype" to "0",
-                "app_id" to APP_ID,
-            ),
-        )
-        android.util.Log.i("PanApi", "dlink fsIds=$fsIds raw=" + text.take(400))
-        val resp = parse<DlinkResponse>(text)
-        return resp?.dlink?.map { it.dlink } ?: emptyList()
     }
 
     // ---------------- 写 ----------------
@@ -324,95 +313,206 @@ class PanApi(private val cookieProvider: () -> String) {
     }
 
 
-    // ---------------- 高速下载：filemetas 签名直链 ----------------
+    // ---------------- 下载直链（PCS locatedownload，实测全链路通过） ----------------
 
-    /**
-     * 通过 /api/filemetas 拿带签名的 dlink。
-     *
-     * 这是 web 端预览/下载真正在用的接口：
-     * target 指定要返回的字段，dlink=1 表示需要直链。
-     * 返回的 dlink 自带 sign，可直接下载（无需额外 sign 参数）。
-     */
-    suspend fun fileMetasDlink(fsIds: List<Long>): List<String> {
-        val ids = fsIds.joinToString(",", "[", "]")
-        val text = get(
-            "/api/filemetas",
-            mapOf(
-                "target" to "[\"dlink\"]",
-                "dlink" to "1",
-                "fsids" to ids,
-                "thumb" to "1",
-                "web" to "5",
-                "app_id" to APP_ID,
-                "channel" to "chunlei",
-                "clienttype" to "0",
-            ),
-        )
-        android.util.Log.i("PanApi", "filemetas raw=" + text.take(500))
-        val resp = parse<FileMetasResponse>(text)
-        return resp?.info?.mapNotNull { it.dlink?.ifBlank { null } } ?: emptyList()
+    private fun reqBuilderPcs(url: String) = reqBuilder(url).header("User-Agent", UA_PCS)
+
+    /** 带 query + form body 的 POST（precreate/create 用，参数布局与抓包一致） */
+    private suspend fun postQ(
+        path: String,
+        query: Map<String, String>,
+        body: Map<String, String>,
+        ua: String = UA_PCS,
+    ): String = withContext(Dispatchers.IO) {
+        val u = "$BASE$path".toHttpUrl().newBuilder().apply {
+            query.forEach { (k, v) -> addQueryParameter(k, v) }
+        }.build().toString()
+        val form = FormBody.Builder().apply { body.forEach { (k, v) -> add(k, v) } }.build()
+        runCatching {
+            client.newCall(reqBuilder(u).header("User-Agent", ua).post(form).build())
+                .execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+    }
+
+    /** bdstoken（/api/create 等写接口的签名参数；实测浏览器 UA 返回） */
+    suspend fun bdstoken(): String {
+        val text = runCatching {
+            val u = "$BASE/api/gettemplatevariable".toHttpUrl().newBuilder().apply {
+                addQueryParameter("fields", "[\"bdstoken\"]")
+                addQueryParameter("clienttype", "0")
+                addQueryParameter("app_id", APP_ID)
+                addQueryParameter("web", "1")
+            }.build().toString()
+            client.newCall(
+                Request.Builder().url(u)
+                    .header("User-Agent", UA_WEB)
+                    .header("Cookie", auth())
+                    .header("Referer", "$BASE/disk/home")
+                    .get().build()
+            ).execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+        return Regex("\"bdstoken\":\"([^\"]+)\"").find(text)?.groupValues?.get(1).orEmpty()
     }
 
     /**
-     * 重命名（用于"改成可预览后缀 → 取直链 → 下完改回"）。
+     * PCS locatedownload 取下载直链（官方客户端同款参数）。
+     * POST body 必须是一个空格；UA 用 netdisk 客户端。
+     * 返回 urls[0].url（带签名 CDN 直链，有时效），失败返回空串。
      */
-    suspend fun renameFile(fsId: Long, path: String, newName: String): SimpleResponse =
-        rename(path, newName)
+    suspend fun locatedownload(path: String): String = withContext(Dispatchers.IO) {
+        val rand = (1..40).map { "0123456789abcdef".random() }.joinToString("")
+        val url = PCS_FILE.toHttpUrl().newBuilder().apply {
+            addQueryParameter("app_id", APP_ID)
+            addQueryParameter("method", "locatedownload")
+            addQueryParameter("check_blue", "1")
+            addQueryParameter("es", "1")
+            addQueryParameter("esl", "1")
+            addQueryParameter("path", path)
+            addQueryParameter("ver", "4.0")
+            addQueryParameter("dtype", "1")
+            addQueryParameter("err_ver", "1.0")
+            addQueryParameter("ehps", "1")
+            addQueryParameter("eck", "1")
+            addQueryParameter("vip", "0")
+            addQueryParameter("clienttype", "17")
+            addQueryParameter("version", "2.2.91.74")
+            addQueryParameter("time", (System.currentTimeMillis() / 1000).toString())
+            addQueryParameter("rand", rand)
+            addQueryParameter("devuid", BaiduPan.deviceId)
+            addQueryParameter("channel", "0")
+            addQueryParameter("version_app", "12.1.3")
+            addQueryParameter("apn_id", "0_-1")
+            addQueryParameter("freeisp", "0")
+            addQueryParameter("queryfree", "0")
+            addQueryParameter("cuid", BaiduPan.deviceId)
+            addQueryParameter("use", "1")
+        }.build().toString()
+        val body = " ".toRequestBody("application/x-www-form-urlencoded".toMediaType())
+        val text = runCatching {
+            client.newCall(reqBuilderPcs(url).post(body).build())
+                .execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+        val link = runCatching {
+            json.parseToJsonElement(text).jsonObject["urls"]?.jsonArray
+                ?.firstOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.content
+                .orEmpty()
+        }.getOrDefault("")
+        if (link.isBlank()) android.util.Log.w("PanApi", "locatedownload fail: " + text.take(300))
+        link
+    }
 
-    // ---------------- 上传（xpan 分片） ----------------
+    // ---------------- 上传（web 三步链：precreate → superfile2 → create，实测通过） ----------------
 
-    suspend fun xpanPrecreate(targetPath: String, size: Long, parentDir: String): PrecreateResponse {
-        val blockCount = ((size + BLOCK_SIZE - 1) / BLOCK_SIZE).coerceAtLeast(1)
-        val blockList = (0 until blockCount).joinToString(",", "[", "]") { "\"0\"" }
-        val text = post(
-            "/rest/2.0/xpan/file?method=precreate",
+    /**
+     * 上传本地文件到 targetPath（远端完整路径）。
+     * 每片 4MB 计算真实 md5；秒传命中（return_type=2）直接完成。
+     * onProgress 回调已上传字节数。
+     */
+    suspend fun uploadFile(targetPath: String, file: java.io.File, onProgress: (Long) -> Unit) {
+        val size = file.length()
+        if (size <= 0) throw IllegalStateException("空文件无法上传")
+
+        val sliceCount = ((size + BLOCK_SIZE - 1) / BLOCK_SIZE).toInt().coerceAtLeast(1)
+        val md5s = ArrayList<String>(sliceCount)
+        file.inputStream().use { input ->
+            val buf = ByteArray(BLOCK_SIZE.toInt())
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md5s.add(md5hex(buf, n))
+            }
+        }
+        val blockList = md5s.joinToString(",", "[", "]") { "\"$it\"" }
+
+        // 1) 预创建（rtype=2：同名自动重命名）
+        val pre = postQ(
+            "/api/precreate",
+            mapOf("app_id" to APP_ID, "channel" to "chunlei", "clienttype" to "0", "web" to "1"),
             mapOf(
                 "path" to targetPath,
                 "size" to size.toString(),
-                "isdir" to "0",
                 "autoinit" to "1",
+                "rtype" to "2",
                 "block_list" to blockList,
-                "rtype" to "3",
             ),
         )
-        return parse<PrecreateResponse>(text) ?: PrecreateResponse(errno = -1, showMsg = "预创建响应解析失败")
+        val preResp = parse<PrecreateResponse>(pre) ?: throw IllegalStateException("预创建响应解析失败")
+        if (preResp.errno != 0) {
+            throw IllegalStateException("创建上传任务失败: ${errnoMessage(preResp.errno, preResp.showMsg)}")
+        }
+        if (preResp.returnType == 2) return // 秒传命中
+
+        // 2) 分片上传（multipart，field 为 file，partseq 从 0 开始）
+        var uploaded = 0L
+        file.inputStream().use { input ->
+            val buf = ByteArray(BLOCK_SIZE.toInt())
+            var seq = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                if (!uploadSlice(preResp.uploadId, targetPath, seq, buf.copyOf(n))) {
+                    throw IllegalStateException("分片上传失败（第 ${seq + 1}/$sliceCount 片）")
+                }
+                seq++
+                uploaded += n
+                onProgress(uploaded)
+            }
+        }
+
+        // 3) 落盘（/api/create + bdstoken）
+        val cr = postQ(
+            "/api/create",
+            mapOf(
+                "app_id" to APP_ID,
+                "channel" to "chunlei",
+                "clienttype" to "0",
+                "web" to "1",
+                "bdstoken" to bdstoken(),
+            ),
+            mapOf(
+                "path" to targetPath,
+                "size" to size.toString(),
+                "uploadid" to preResp.uploadId,
+                "block_list" to blockList,
+                "rtype" to "2",
+            ),
+        )
+        val crResp = parse<SimpleResponse>(cr) ?: SimpleResponse(errno = -1)
+        if (crResp.errno != 0) {
+            throw IllegalStateException("上传落盘失败: ${errnoMessage(crResp.errno, crResp.showMsg)}")
+        }
     }
 
-    suspend fun xpanUpload(uploadId: String, targetPath: String, offset: Long, part: java.io.File): Boolean =
+    /** superfile2 单片上传；成功判定：errno=0 或返回 md5 */
+    private suspend fun uploadSlice(uploadId: String, path: String, seq: Int, data: ByteArray): Boolean =
         withContext(Dispatchers.IO) {
             val body = okhttp3.MultipartBody.Builder()
                 .setType(okhttp3.MultipartBody.FORM)
-                .addFormDataPart("partseq", (offset / BLOCK_SIZE).toString())
                 .addFormDataPart(
                     "file",
                     "blob",
-                    part.asRequestBody("application/octet-stream".toMediaType()),
+                    data.asRequestBody("application/octet-stream".toMediaType()),
                 )
                 .build()
-            val url = "$BASE/rest/2.0/xpan/file?method=upload&type=tmpfile" +
-                "&path=${java.net.URLEncoder.encode(targetPath, "UTF-8")}&uploadid=$uploadId"
+            val url = PCS_UPLOAD.toHttpUrl().newBuilder().apply {
+                addQueryParameter("method", "upload")
+                addQueryParameter("app_id", APP_ID)
+                addQueryParameter("type", "tmpfile")
+                addQueryParameter("partseq", seq.toString())
+                addQueryParameter("uploadid", uploadId)
+                addQueryParameter("path", path)
+            }.build().toString()
             runCatching {
-                client.newCall(reqBuilder(url).post(body).build()).execute().use { resp ->
+                client.newCall(reqBuilderPcs(url).post(body).build()).execute().use { resp ->
                     val t = resp.body?.string().orEmpty()
-                    (parse<UploadSliceResponse>(t)?.errno ?: -1) == 0
+                    val r = parse<UploadSliceResponse>(t)
+                    r != null && (r.errno == 0 || r.md5.isNotBlank())
                 }
             }.getOrDefault(false)
         }
 
-    suspend fun xpanCreate(targetPath: String, size: Long, uploadId: String, parentDir: String): SimpleResponse {
-        val blockCount = ((size + BLOCK_SIZE - 1) / BLOCK_SIZE).coerceAtLeast(1)
-        val blockList = (0 until blockCount).joinToString(",", "[", "]") { "\"0\"" }
-        val text = post(
-            "/rest/2.0/xpan/file?method=create",
-            mapOf(
-                "path" to targetPath,
-                "size" to size.toString(),
-                "isdir" to "0",
-                "rtype" to "3",
-                "uploadid" to uploadId,
-                "block_list" to blockList,
-            ),
-        )
-        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "创建文件响应解析失败")
-    }
+    private fun md5hex(data: ByteArray, len: Int): String =
+        java.security.MessageDigest.getInstance("MD5")
+            .digest(data.copyOf(len))
+            .joinToString("") { String.format("%02x", it) }
 }
