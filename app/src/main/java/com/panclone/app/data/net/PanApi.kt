@@ -171,13 +171,29 @@ class PanApi(private val cookieProvider: () -> String) {
         return parse<QuotaResponse>(text) ?: QuotaResponse(errno = -1, showMsg = "响应解析失败")
     }
 
-    suspend fun userInfo(): UserInfoResponse {
-        val text = get(
-            "/api/user/getinfo",
-            mapOf("clienttype" to "0", "app_id" to APP_ID, "web" to "1"),
-        )
-        android.util.Log.i("PanApi", "getinfo raw: " + text.take(600))
-        return parse<UserInfoResponse>(text) ?: UserInfoResponse(errno = -1, showMsg = "响应解析失败")
+    /**
+     * 用户信息（网页版抓包版）：/disk/main 的 SSR HTML 内嵌 window.locals，
+     * 从中提取 username / photo_url（/api/user/getinfo 已废弃，返回 params error）。
+     * 需完整 cookie（BDUSS+STOKEN+PANPSC）+ 浏览器 UA。
+     */
+    suspend fun userInfo(): UserInfoResponse = withContext(Dispatchers.IO) {
+        val html = runCatching {
+            client.newCall(
+                Request.Builder()
+                    .url("$BASE/disk/main")
+                    .header("User-Agent", UA_WEB)
+                    .header("Cookie", auth())
+                    .get()
+                    .build()
+            ).execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+        val username = Regex("\"username\":\"([^\"]+)\"").find(html)?.groupValues?.get(1).orEmpty()
+        val photo = Regex("\"photo_url\":\"([^\"]+)\"").find(html)?.groupValues?.get(1).orEmpty()
+        if (username.isBlank()) {
+            android.util.Log.w("PanApi", "userInfo extract fail, html=" + html.take(200))
+            return@withContext UserInfoResponse(errno = -1, showMsg = "获取用户信息失败")
+        }
+        UserInfoResponse(errno = 0, baiduName = username, avatarUrl = photo)
     }
 
     suspend fun search(key: String, dir: String = "/"): FileListResponse {
@@ -580,67 +596,4 @@ class PanApi(private val cookieProvider: () -> String) {
             .digest(data.copyOf(len))
             .joinToString("") { String.format("%02x", it) }
 
-    // ---------------- 大文件下载通道（网页版 /api/download，抓包确认） ----------------
-
-    /**
-     * 网页版下载直链（官方预览通道限 300MB 内，≥295MB 的文件走这里）。
-     * 抓包流程：gettemplatevariable 取 sign1/sign3/timestamp
-     *   → sign = base64(RC4(key=sign3, data=sign1))   // 已实测与网页版完全一致
-     *   → /api/download?fidlist=[fsid]&type=dlink&vip=0&sign=..&timestamp=.. → dlink（8h 有效）
-     */
-    suspend fun dlinkWeb(fsId: Long): String = withContext(Dispatchers.IO) {
-        val t = get(
-            "/api/gettemplatevariable",
-            mapOf(
-                "clienttype" to "0",
-                "app_id" to APP_ID,
-                "web" to "1",
-                "fields" to "[\"sign1\",\"sign3\",\"timestamp\"]",
-            ),
-        )
-        val s1 = Regex("\"sign1\":\"([^\"]+)\"").find(t)?.groupValues?.get(1).orEmpty()
-        val s3 = Regex("\"sign3\":\"([^\"]+)\"").find(t)?.groupValues?.get(1).orEmpty()
-        val ts = Regex("\"timestamp\":(\\d+)").find(t)?.groupValues?.get(1).orEmpty()
-        if (s1.isBlank() || s3.isBlank() || ts.isBlank()) {
-            android.util.Log.w("PanApi", "dlinkWeb sign fetch fail: " + t.take(300))
-            return@withContext ""
-        }
-        val sign = java.util.Base64.getEncoder().encodeToString(rc4(s3.toByteArray(), s1.toByteArray()))
-        val text = get(
-            "/api/download",
-            mapOf(
-                "clienttype" to "0",
-                "app_id" to APP_ID,
-                "web" to "1",
-                "fidlist" to "[$fsId]",
-                "type" to "dlink",
-                "vip" to "0",
-                "sign" to sign,
-                "timestamp" to ts,
-            ),
-        )
-        val link = Regex("\"dlink\":\"([^\"]+)\"").find(text)?.groupValues?.get(1)?.replace("\\/", "/").orEmpty()
-        if (link.isBlank()) android.util.Log.w("PanApi", "dlinkWeb fail: " + text.take(300))
-        link
-    }
-
-    /** 标准 RC4（网页版 sign 算法） */
-    private fun rc4(key: ByteArray, data: ByteArray): ByteArray {
-        val s = IntArray(256) { it }
-        var j = 0
-        for (i in 0 until 256) {
-            j = (j + s[i] + (key[i % key.size].toInt() and 0xFF)) % 256
-            val t = s[i]; s[i] = s[j]; s[j] = t
-        }
-        val out = ByteArray(data.size)
-        var i = 0
-        j = 0
-        for (n in data.indices) {
-            i = (i + 1) % 256
-            j = (j + s[i]) % 256
-            val t = s[i]; s[i] = s[j]; s[j] = t
-            out[n] = (data[n].toInt() xor s[(s[i] + s[j]) % 256]).toByte()
-        }
-        return out
-    }
 }

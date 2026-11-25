@@ -145,9 +145,8 @@ class TransferManager(
     }
 
     /**
-     * 下载调度（网页版抓包结论）：
-     *  - <295MB：PCS locatedownload（预览通道）+ 分块并发（大跨度 Range 会被 CDN 403，256KB/块）
-     *  - ≥295MB：官方预览通道限 300MB，走网页版 /api/download 通道（sign=base64(rc4(sign3,sign1))），单连接流式
+     * 下载：PCS locatedownload 取直链（实测任意大小文件可用）+ 分块并发
+     * （256KB/块，官方同款；大跨度 Range 会被 CDN 403）。
      * 块失败两段重试（等 900ms → 刷新直链）；失败任务置 FAILED，不崩 App；断点续传。
      */
     private suspend fun download(taskId: String, task: TransferTask) {
@@ -163,24 +162,11 @@ class TransferManager(
         RandomAccessFile(part, "rw").use { it.setLength(total) }
         update(taskId) { it.copy(done = startPos) }
 
-        val fsId = fsIds[task.remotePath] ?: 0L
-        val useDirect = task.size >= 295L * 1024 * 1024 && fsId > 0
-
-        val url = if (useDirect) {
-            val u = api.dlinkWeb(fsId)
-            if (u.isBlank()) throw IllegalStateException("获取直链失败（大文件通道），可能登录已失效")
-            u
-        } else {
-            val u = api.locatedownload(task.remotePath)
-            if (u.isBlank()) throw IllegalStateException("获取直链失败，可能登录已失效")
-            u
-        }
-
-        if (useDirect) {
-            downloadDirect(taskId, task, url, part, startPos, total)
-        } else {
-            downloadChunked(taskId, task, url, part, startPos, total)
-        }
+        // locatedownload 实测对任意大小文件均可用（3.4GB 验证通过，Range 任意位置 206），
+        // 官方「300MB 以内」只是网页 UI 提示，接口不受限；/api/download 的 dlink 有服务端缓存过期坑，弃用。
+        val url = api.locatedownload(task.remotePath)
+        if (url.isBlank()) throw IllegalStateException("获取直链失败，可能登录已失效")
+        downloadChunked(taskId, task, url, part, startPos, total)
 
         if (!part.renameTo(target)) {
             part.copyTo(target, overwrite = true)
@@ -188,47 +174,6 @@ class TransferManager(
         }
         update(taskId) { it.copy(done = total) }
         persist()
-    }
-
-    /** ≥295MB：网页版 dlink 单连接流式下载（206 支持断点续传；200 则从头） */
-    private suspend fun downloadDirect(taskId: String, task: TransferTask, url: String, part: File, startPos: Long, total: Long) {
-        withContext(Dispatchers.IO) {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", PanApi.UA_WEB)
-                .header("Accept-Encoding", "identity")
-                .header("Range", "bytes=$startPos-")
-                .build()
-            api.downloadClient.newCall(req).execute().use { resp ->
-                if (resp.code == 416) return@withContext
-                if (!resp.isSuccessful) throw IllegalStateException("下载失败（HTTP ${resp.code}），链接可能过期，请暂停后重试")
-                val input = resp.body?.byteStream() ?: throw IllegalStateException("空响应")
-                var pos = if (resp.code == 206) startPos else 0L
-                RandomAccessFile(part, "rw").use { out ->
-                    out.seek(pos)
-                    val buf = ByteArray(256 * 1024)
-                    var lastPersist = 0L
-                    while (pos < total) {
-                        val want = minOf(buf.size.toLong(), total - pos).toInt()
-                        val n = input.read(buf, 0, want)
-                        if (n <= 0) break
-                        out.write(buf, 0, n)
-                        pos += n
-                        update(taskId) { it.copy(done = pos) }
-                        val now = System.currentTimeMillis()
-                        if (now - lastPersist > 1000) { persist(); lastPersist = now }
-                    }
-                    if (pos < total) throw IllegalStateException("下载中断（${formatBytes(pos)}/${formatBytes(total)}），请暂停后重试")
-                }
-            }
-        }
-    }
-
-    private fun formatBytes(b: Long): String = when {
-        b >= 1L shl 30 -> String.format("%.1fGB", b.toDouble() / (1L shl 30))
-        b >= 1L shl 20 -> String.format("%.1fMB", b.toDouble() / (1L shl 20))
-        b >= 1L shl 10 -> String.format("%.0fKB", b.toDouble() / (1L shl 10))
-        else -> "${b}B"
     }
 
     /** <295MB：分块并发（窗口=线程数，块大小随并发自适应，限制在途内存） */
