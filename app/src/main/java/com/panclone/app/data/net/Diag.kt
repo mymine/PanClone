@@ -189,7 +189,7 @@ object Diag {
         )
         Log.i(TAG, "precreate => $pre")
         val upId = Regex("\"uploadid\":\"([^\"]+)\"").find(pre)?.groupValues?.get(1).orEmpty()
-        val returnType = Regex("\"return_type\":(\\d+)").find(pre)?.groupValues?.get(1).toIntOrNull() ?: 1
+        val returnType = Regex("\"return_type\":(\\d+)").find(pre)?.groupValues?.get(1)?.toIntOrNull() ?: 1
         if (returnType == 2) return "秒传成功 precreate=$pre"
 
         // 2) superfile2 上传
