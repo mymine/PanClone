@@ -29,10 +29,18 @@ jobs:
 
       - name: Install Android SDK platform
         run: |
-          # runner 已预装 SDK，只需补装我们需要的 platform/build-tools
           SDKMANAGER=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          echo "sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0" "platform-tools" > /dev/null
+          echo "=== 已安装 ==="
+          "$SDKMANAGER" --list_installed 2>/dev/null | head -20
+          echo "=== 尝试安装 37（含 preview 渠道） ==="
+          "$SDKMANAGER" --channel=3 "platforms;android-37" "build-tools;37.0.0" > /dev/null 2>&1 \
+            || "$SDKMANAGER" --channel=3 "platforms;android-37" > /dev/null 2>&1 \
+            || echo "37 不可用，退回 36"
+          if [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
+            "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          fi
           echo "sdk dirs:"; ls $ANDROID_HOME/platforms
 
       - name: Build release
