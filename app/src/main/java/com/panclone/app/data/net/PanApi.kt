@@ -228,33 +228,20 @@ class PanApi(private val cookieProvider: () -> String) {
     }
 
     /**
-     * 重命名：/api/filemanager opera=rename。
-     * filelist 项需要 path + newname；异步关闭以便拿到明确结果。
+     * 重命名（网页版抓包版）：filelist 项需要 path + newname + isdir。
      */
-    suspend fun rename(path: String, newName: String): SimpleResponse {
+    suspend fun rename(path: String, newName: String, isDir: Boolean = false): SimpleResponse {
         val body = buildJsonArray {
             add(buildJsonObject {
                 put("path", path)
                 put("newname", newName)
+                put("isdir", if (isDir) 1 else 0)
             })
         }.toString()
-        val text = post(
-            "/api/filemanager",
-            mapOf(
-                "opera" to "rename",
-                "async" to "0",
-                "onnest" to "fail",
-                "filelist" to body,
-                "clienttype" to "0",
-                "app_id" to APP_ID,
-                "channel" to "chunlei",
-                "web" to "1",
-            ),
-        )
-        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+        return filemanagerAsync("rename", body, "rename $path -> $newName")
     }
 
-    /** 移动 / 复制：opera=move|copy，项需要 path + dest + newname */
+    /** 移动 / 复制（网页版抓包版）：filelist 项需要 path + dest + newname */
     suspend fun moveOrCopy(paths: List<String>, dest: String, copy: Boolean): SimpleResponse {
         val body = buildJsonArray {
             paths.forEach { p ->
@@ -265,48 +252,35 @@ class PanApi(private val cookieProvider: () -> String) {
                 })
             }
         }.toString()
-        val text = post(
-            "/api/filemanager",
-            mapOf(
-                "opera" to if (copy) "copy" else "move",
-                "async" to "0",
-                "onnest" to "fail",
-                "filelist" to body,
-                "clienttype" to "0",
-                "app_id" to APP_ID,
-                "channel" to "chunlei",
-                "web" to "1",
-            ),
-        )
-        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+        return filemanagerAsync(if (copy) "copy" else "move", body, "${if (copy) "copy" else "move"} -> $dest")
     }
 
     /**
-     * 删除（网页版抓包版）：async=2 + newVerify=1 + bdstoken（缺 newVerify 会 errno=8001 安全验证拦截）。
-     * 提交后返回 taskid，轮询 /share/taskquery 直到任务结束，task_errno=0 即成功。
+     * filemanager 异步写操作通用链（delete/rename/copy/move 同构，网页版抓包验证）：
+     * async=2 + newVerify=1 + bdstoken（缺任一会 errno=8001 安全验证拦截），
+     * 提交返回 taskid → 轮询 /share/taskquery 直到任务结束，task_errno=0 即成功。
      */
-    suspend fun delete(paths: List<String>): SimpleResponse {
-        val body = buildJsonArray { paths.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }.toString()
+    private suspend fun filemanagerAsync(opera: String, filelistJson: String, logTag: String): SimpleResponse {
         val text = postQ(
             "/api/filemanager",
             mapOf(
                 "async" to "2",
                 "onnest" to "fail",
-                "opera" to "delete",
+                "opera" to opera,
                 "bdstoken" to bdstoken(),
                 "newVerify" to "1",
                 "clienttype" to "0",
                 "app_id" to APP_ID,
                 "web" to "1",
             ),
-            mapOf("filelist" to body),
+            mapOf("filelist" to filelistJson),
         )
         val resp = parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
         if (resp.errno != 0) {
-            android.util.Log.w("PanApi", "delete errno=${resp.errno} paths=$paths raw=" + text.take(500))
+            android.util.Log.w("PanApi", "$logTag errno=${resp.errno} raw=" + text.take(500))
             return resp
         }
-        val taskid = Regex("\"taskid\":(\d+)").find(text)?.groupValues?.get(1)
+        val taskid = Regex("\"taskid\":(\\d+)").find(text)?.groupValues?.get(1)
         if (taskid != null) {
             repeat(10) {
                 kotlinx.coroutines.delay(700)
@@ -315,13 +289,19 @@ class PanApi(private val cookieProvider: () -> String) {
                     mapOf("taskid" to taskid, "clienttype" to "0", "app_id" to APP_ID, "web" to "1"),
                 )
                 val st = Regex("\"status\":\"([^\" ]+)\"").find(tq)?.groupValues?.get(1).orEmpty()
-                val te = Regex("\"task_errno\":(-?\d+)").find(tq)?.groupValues?.get(1)?.toInt() ?: -99
+                val te = Regex("\"task_errno\":(-?\\d+)").find(tq)?.groupValues?.get(1)?.toInt() ?: -99
                 if (st != "running") {
-                    return if (te == 0) resp else SimpleResponse(errno = te, showMsg = "删除任务执行失败")
+                    return if (te == 0) resp else SimpleResponse(errno = te, showMsg = "任务执行失败")
                 }
             }
         }
         return resp
+    }
+
+    /** 删除：filelist 是路径字符串数组 */
+    suspend fun delete(paths: List<String>): SimpleResponse {
+        val body = buildJsonArray { paths.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }.toString()
+        return filemanagerAsync("delete", body, "delete paths=$paths")
     }
 
     /**
@@ -351,6 +331,38 @@ class PanApi(private val cookieProvider: () -> String) {
         val resp = parse<ShareResponse>(text) ?: ShareResponse(errno = -1, showMsg = "响应解析失败")
         if (resp.errno != 0) {
             android.util.Log.w("PanApi", "share/set errno=${resp.errno} raw=" + text.take(400))
+        }
+        return resp
+    }
+
+    /**
+     * 编辑分享（网页版抓包版）：/share/pset 带 shareid 即修改有效期/提取码（surl 链接不变）。
+     * period：1/7/30/365 天，0=永久；pwd 4 位。
+     */
+    suspend fun modifyShare(shareId: Long, fsIds: List<Long>, period: Int, pwd: String): ShareResponse {
+        val fidList = fsIds.joinToString(",", "[", "]")
+        val text = postQ(
+            "/share/pset",
+            mapOf(
+                "channel" to "chunlei",
+                "bdstoken" to bdstoken(),
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "web" to "1",
+            ),
+            mapOf(
+                "shareid" to shareId.toString(),
+                "period" to period.toString(),
+                "pwd" to pwd,
+                "schannel" to "4",
+                "channel_list" to "[]",
+                "eflag_disable" to "true",
+                "fid_list" to fidList,
+            ),
+        )
+        val resp = parse<ShareResponse>(text) ?: ShareResponse(errno = -1, showMsg = "响应解析失败")
+        if (resp.errno != 0) {
+            android.util.Log.w("PanApi", "share/pset errno=${resp.errno} raw=" + text.take(400))
         }
         return resp
     }
@@ -588,7 +600,7 @@ class PanApi(private val cookieProvider: () -> String) {
         )
         val s1 = Regex("\"sign1\":\"([^\"]+)\"").find(t)?.groupValues?.get(1).orEmpty()
         val s3 = Regex("\"sign3\":\"([^\"]+)\"").find(t)?.groupValues?.get(1).orEmpty()
-        val ts = Regex("\"timestamp\":(\d+)").find(t)?.groupValues?.get(1).orEmpty()
+        val ts = Regex("\"timestamp\":(\\d+)").find(t)?.groupValues?.get(1).orEmpty()
         if (s1.isBlank() || s3.isBlank() || ts.isBlank()) {
             android.util.Log.w("PanApi", "dlinkWeb sign fetch fail: " + t.take(300))
             return@withContext ""

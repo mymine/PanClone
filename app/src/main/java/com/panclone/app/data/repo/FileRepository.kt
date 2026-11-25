@@ -1,6 +1,7 @@
 package com.panclone.app.data.repo
 
 import com.panclone.app.data.model.PanFile
+import com.panclone.app.data.model.ShareResponse
 import com.panclone.app.data.net.PanApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,8 +45,8 @@ class FileRepository(private val api: PanApi) {
         else Result.Err(api.errnoMessage(r.errno, r.showMsg), api.isAuthError(r.errno))
     }
 
-    suspend fun rename(path: String, newName: String): Result<Unit> = withContext(Dispatchers.IO) {
-        val r = api.rename(path, newName)
+    suspend fun rename(path: String, newName: String, isDir: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
+        val r = api.rename(path, newName, isDir)
         if (r.errno == 0) Result.Ok(Unit)
         else Result.Err(api.errnoMessage(r.errno, r.showMsg), api.isAuthError(r.errno))
     }
@@ -63,10 +64,17 @@ class FileRepository(private val api: PanApi) {
         else Result.Err(api.errnoMessage(r.errno, r.showMsg), api.isAuthError(r.errno))
     }
 
-    suspend fun share(fsIds: List<Long>, withPassword: Boolean): Result<Pair<String, String>> =
+    suspend fun share(fsIds: List<Long>, period: Int, pwd: String): Result<ShareResponse> =
         withContext(Dispatchers.IO) {
-            val r = api.createShare(fsIds, period = 0, pwd = if (withPassword) "1234" else "")
-            if (r.errno == 0) Result.Ok(r.shortUrl.ifBlank { r.link } to r.pwd)
+            val r = api.createShare(fsIds, period = period, pwd = pwd)
+            if (r.errno == 0) Result.Ok(r)
+            else Result.Err(api.errnoMessage(r.errno, r.showMsg), api.isAuthError(r.errno))
+        }
+
+    suspend fun modifyShare(shareId: Long, fsIds: List<Long>, period: Int, pwd: String): Result<ShareResponse> =
+        withContext(Dispatchers.IO) {
+            val r = api.modifyShare(shareId, fsIds, period, pwd)
+            if (r.errno == 0) Result.Ok(r)
             else Result.Err(api.errnoMessage(r.errno, r.showMsg), api.isAuthError(r.errno))
         }
 

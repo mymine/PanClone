@@ -321,8 +321,6 @@ class TransferManager(
 
     private class ChunkRes(val off: Long, val data: ByteArray?, val err: String?)
 
-    private class ChunkRes(val off: Long, val data: ByteArray?, val err: String?)
-
     /** 上传：web 三步链 precreate → superfile2 → create（4MB/片，支持秒传） */
     private suspend fun upload(taskId: String, task: TransferTask) {
         val local = File(task.localPath)

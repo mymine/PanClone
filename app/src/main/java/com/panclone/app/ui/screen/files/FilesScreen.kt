@@ -340,7 +340,7 @@ fun FilesScreen(
                     onCancel = { vm.cancelSelect() },
                     onDownload = { downloadAll(ctx, state.selectedFiles) },
                     onDelete = { deleteTargets = state.selectedFiles },
-                    onShare = { vm.share(state.selectedFiles, false) },
+                    onShare = { vm.openShare(state.selectedFiles) },
                 )
             }
         }
@@ -401,12 +401,22 @@ fun FilesScreen(
         )
     }
 
+    val shareState by vm.share.collectAsState()
+    if (shareState.files.isNotEmpty()) {
+        ShareDialog(
+            state = shareState,
+            onDismiss = { vm.closeShare() },
+            onCreate = { period, pwd -> vm.createShare(period, pwd) },
+            onModify = { period, pwd -> vm.modifyShare(period, pwd) },
+        )
+    }
+
     actionTarget?.let { f ->
         Ios26ActionSheet(
             title = f.name,
             actions = listOfNotNull(
                 Ios26Action("下载") { actionTarget = null; downloadAll(ctx, listOf(f)) },
-                Ios26Action("分享") { actionTarget = null; vm.share(listOf(f), false) },
+                Ios26Action("分享") { actionTarget = null; vm.openShare(listOf(f)) },
                 Ios26Action("重命名") { actionTarget = null; renameTarget = f },
                 Ios26Action("删除", destructive = true) { actionTarget = null; deleteTargets = listOf(f) },
             ),

@@ -61,6 +61,8 @@ data class ShareResponse(
     @SerialName("link") val link: String = "",
     @SerialName("shorturl") val shortUrl: String = "",
     @SerialName("pwd") val pwd: String = "",
+    @SerialName("shareid") val shareId: Long = 0,
+    @SerialName("qrcodeurl") val qrcodeUrl: String = "",
     @SerialName("show_msg") val showMsg: String = "",
 )
 

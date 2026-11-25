@@ -48,6 +48,19 @@ data class FilesUiState(
     val allSelected: Boolean get() = items.isNotEmpty() && selected.size == items.size
 }
 
+/** 分享弹层状态：files 非空表示弹层打开；done=true 表示已创建/已更新 */
+data class ShareUiState(
+    val files: List<PanFile> = emptyList(),
+    val fsIds: List<Long> = emptyList(),
+    val creating: Boolean = false,
+    val done: Boolean = false,
+    val shareId: Long = 0,
+    val link: String = "",
+    val pwd: String = "",
+    val qrcodeUrl: String = "",
+    val error: String = "",
+)
+
 class FilesViewModel : ViewModel() {
     private val repo = FileRepository(App.instance.api)
     private val session = App.instance.session
@@ -198,7 +211,7 @@ class FilesViewModel : ViewModel() {
 
     fun rename(file: PanFile, newName: String) {
         viewModelScope.launch {
-            when (val r = repo.rename(file.path, newName)) {
+            when (val r = repo.rename(file.path, newName, file.isDirectory)) {
                 is FileRepository.Result.Ok -> { toast("已重命名"); refresh() }
                 is FileRepository.Result.Err -> toast(r.message)
             }
@@ -223,11 +236,59 @@ class FilesViewModel : ViewModel() {
         }
     }
 
-    fun share(files: List<PanFile>, withPassword: Boolean) {
+    // ---------------- 分享（有效期/提取码/二维码/编辑，网页版能力对齐） ----------------
+
+    private val _share = MutableStateFlow(ShareUiState())
+    val share: StateFlow<ShareUiState> = _share.asStateFlow()
+
+    fun openShare(files: List<PanFile>) {
+        _share.value = ShareUiState(files = files, fsIds = files.map { it.fsId })
+    }
+
+    fun closeShare() { _share.value = ShareUiState() }
+
+    fun createShare(period: Int, pwd: String) {
+        val s = _share.value
+        if (s.files.isEmpty()) return
+        _share.value = s.copy(creating = true, error = "")
         viewModelScope.launch {
-            when (val r = repo.share(files.map { it.fsId }, withPassword)) {
-                is FileRepository.Result.Ok -> toast("已创建分享，可在分享页复制")
-                is FileRepository.Result.Err -> toast(r.message)
+            when (val r = repo.share(s.fsIds, period, pwd)) {
+                is FileRepository.Result.Ok -> {
+                    val d = r.data
+                    _share.value = _share.value.copy(
+                        creating = false, done = true,
+                        shareId = d.shareId, link = d.link, pwd = d.pwd,
+                        qrcodeUrl = d.qrcodeUrl.ifBlank {
+                            if (d.shortUrl.isNotBlank())
+                                "https://pan.baidu.com/api/wechat/qrcode?shorturl=${d.shortUrl}&clienttype=0&channel=chunlei&pwd=$pwd"
+                            else ""
+                        },
+                    )
+                }
+                is FileRepository.Result.Err -> _share.value = _share.value.copy(creating = false, error = r.message)
+            }
+        }
+    }
+
+    fun modifyShare(period: Int, pwd: String) {
+        val s = _share.value
+        if (s.shareId <= 0) return
+        _share.value = s.copy(creating = true, error = "")
+        viewModelScope.launch {
+            when (val r = repo.modifyShare(s.shareId, s.fsIds, period, pwd)) {
+                is FileRepository.Result.Ok -> {
+                    val d = r.data
+                    val newLink = d.link.ifBlank { s.link }
+                    val surl = d.shortUrl.ifBlank { newLink.substringAfterLast('/').removePrefix("s/1") }
+                    _share.value = _share.value.copy(
+                        creating = false, done = true,
+                        link = newLink, pwd = d.pwd.ifBlank { pwd },
+                        qrcodeUrl = if (surl.isNotBlank())
+                            "https://pan.baidu.com/api/wechat/qrcode?shorturl=$surl&clienttype=0&channel=chunlei&pwd=$pwd"
+                        else s.qrcodeUrl,
+                    )
+                }
+                is FileRepository.Result.Err -> _share.value = _share.value.copy(creating = false, error = r.message)
             }
         }
     }
