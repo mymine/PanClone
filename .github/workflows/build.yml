@@ -32,7 +32,7 @@ jobs:
           # runner 已预装 SDK，只需补装我们需要的 platform/build-tools
           SDKMANAGER=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null
+          "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0" "platform-tools" > /dev/null
           echo "sdk dirs:"; ls $ANDROID_HOME/platforms
 
       - name: Build release
