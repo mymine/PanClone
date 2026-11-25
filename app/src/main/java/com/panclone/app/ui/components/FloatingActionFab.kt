@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -37,19 +36,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.vibrancy
 import com.panclone.app.ui.theme.LocalAppColors
 
 /**
  * 文件页悬浮圆按钮：点击展开「上传 / 新建文件夹」。
  *
- * 用独立 layerBackdrop 捕获圆钮背后的列表内容做实时模糊，效果与底栏一致。
- * 注意：FAB 必须放在 pageBackdrop 图层之外，避免 backdrop 自引用导致 RenderThread 崩溃。
+ * backdrop 由调用方传入（列表内容的 layerBackdrop）。
+ * 关键：本组件必须绘制在捕获层之外，否则 backdrop 自引用会让 RenderThread 崩溃。
  */
 @Composable
 fun FloatingActionFab(
+    backdrop: Backdrop,
     onUpload: () -> Unit,
     onCreateFolder: () -> Unit,
     modifier: Modifier = Modifier,
@@ -73,27 +78,36 @@ fun FloatingActionFab(
             exit = fadeOut() + scaleOut(targetScale = 0.8f),
         ) {
             Column(horizontalAlignment = Alignment.End) {
-                FabPill("上传文件", Icons.Outlined.Upload) {
+                FabPill("上传文件", Icons.Outlined.Upload, backdrop) {
                     expanded = false; onUpload()
                 }
                 Spacer(Modifier.height(10.dp))
-                FabPill("新建文件夹", Icons.Outlined.CreateNewFolder) {
+                FabPill("新建文件夹", Icons.Outlined.CreateNewFolder, backdrop) {
                     expanded = false; onCreateFolder()
                 }
                 Spacer(Modifier.height(12.dp))
             }
         }
 
-        // 主圆钮
         Box(
             Modifier
                 .size(56.dp)
                 .graphicsLayer { rotationZ = rotate }
-                .clip(CircleShape)
-                .background(
-                    if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.82f)
-                    else Color(0xFFFFFFFF).copy(alpha = 0.88f)
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { CircleShape },
+                    effects = {
+                        vibrancy()
+                        blur(20.dp.toPx())
+                    },
+                    onDrawSurface = {
+                        drawRect(
+                            if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.68f)
+                            else Color(0xFFFFFFFF).copy(alpha = 0.72f)
+                        )
+                    },
                 )
+                .clip(CircleShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -102,7 +116,7 @@ fun FloatingActionFab(
         ) {
             Icon(
                 Icons.Default.Add,
-                contentDescription = if (expanded) "收起" else "新建/上传",
+                contentDescription = if (expanded) "收起" else "上传/新建",
                 tint = colors.accent,
                 modifier = Modifier.size(26.dp),
             )
@@ -113,7 +127,8 @@ fun FloatingActionFab(
 @Composable
 private fun FabPill(
     text: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
+    backdrop: Backdrop,
     onClick: () -> Unit,
 ) {
     val colors = LocalAppColors.current
@@ -127,11 +142,21 @@ private fun FabPill(
     Row(
         Modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.88f)
-                else Color(0xFFFFFFFF).copy(alpha = 0.92f)
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { RoundedCornerShape(24.dp) },
+                effects = {
+                    vibrancy()
+                    blur(20.dp.toPx())
+                },
+                onDrawSurface = {
+                    drawRect(
+                        if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.76f)
+                        else Color(0xFFFFFFFF).copy(alpha = 0.8f)
+                    )
+                },
             )
+            .clip(RoundedCornerShape(24.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

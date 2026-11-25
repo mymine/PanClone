@@ -43,9 +43,9 @@ fun TopFadeBlur(
             )
             .background(
                 Brush.verticalGradient(
-                    0.0f to colors.pageBackground,
-                    0.45f to colors.pageBackground.copy(alpha = 0.82f),
-                    1.0f to Color.Transparent,
+                    0.0f to colors.pageBackground.copy(alpha = 0.30f),
+                    0.55f to colors.pageBackground.copy(alpha = 0.72f),
+                    1.0f to colors.pageBackground.copy(alpha = 0.0f),
                 )
             ),
     )
