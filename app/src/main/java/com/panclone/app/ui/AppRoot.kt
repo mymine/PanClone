@@ -20,6 +20,7 @@ import com.panclone.app.App
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
 import com.panclone.app.ui.components.LiquidGlassTabBar
+import com.panclone.app.ui.components.IosIcons
 import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
 import com.panclone.app.ui.screen.login.LoginScreen
@@ -35,12 +36,12 @@ private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp")
 
-// 图标取自百度网盘原版资源，tint 着色出选中态
+// iOS 26 风格自绘图标
 private val navItems = listOf(
-    NavItem("文件", iconRes = com.panclone.app.R.drawable.tab_file),
-    NavItem("传输", iconRes = com.panclone.app.R.drawable.tab_transfer),
-    NavItem("分享", iconRes = com.panclone.app.R.drawable.tab_share),
-    NavItem("我的", iconRes = com.panclone.app.R.drawable.tab_mine),
+    NavItem("文件", icon = IosIcons.Files),
+    NavItem("传输", icon = IosIcons.Transfer),
+    NavItem("分享", icon = IosIcons.Share),
+    NavItem("我的", icon = IosIcons.Mine),
 )
 
 @Composable

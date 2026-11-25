@@ -1,26 +1,26 @@
 package com.panclone.app.data.net
 
-import com.panclone.app.data.model.DlinkResponse
-import com.panclone.app.data.model.FileListResponse
-import com.panclone.app.data.model.QuotaResponse
-import com.panclone.app.data.model.ShareResponse
-import com.panclone.app.data.model.SimpleResponse
-import com.panclone.app.data.model.UserInfoResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.asRequestBody
 import java.util.concurrent.TimeUnit
 
 /**
- * 百度网盘 web 接口客户端，基于 BDUSS Cookie 鉴权。
- * 接口路径与参数与开源社区长期验证的实现一致；errno 语义：
- * 0 成功 / -6 未登录或 cookie 失效 / -9 路径不存在 / 2 参数错误。
+ * 百度网盘 web 接口客户端（BDUSS Cookie 鉴权）。
+ *
+ * 写操作（create / filemanager）必须带 BDUSS，且 filelist 是 JSON 数组字符串；
+ * 所有请求统一带浏览器 UA + Referer，否则服务端会返回 errno=2 参数错误。
  */
 class PanApi(private val cookieProvider: () -> String) {
 
@@ -45,56 +45,79 @@ class PanApi(private val cookieProvider: () -> String) {
             "netdisk;P2SP;3.0.0;android-android;12;JSbridge4.4.0;jointBridge;1.1.0;"
         const val BLOCK_SIZE = 4L * 1024 * 1024
         private const val BASE = "https://pan.baidu.com"
+        private const val APP_ID = "250528"
     }
 
-    private fun authHeader(): String = cookieProvider()
+    private fun auth(): String = cookieProvider()
 
-    private suspend fun get(url: String, params: Map<String, String> = emptyMap()): String =
+    private fun reqBuilder(url: String) = Request.Builder()
+        .url(url)
+        .header("User-Agent", UA)
+        .header("Cookie", auth())
+        .header("Referer", "$BASE/disk/home")
+        .header("Accept", "application/json, text/plain, */*")
+
+    private suspend fun get(path: String, params: Map<String, String> = emptyMap()): String =
         withContext(Dispatchers.IO) {
-            val builder = url.toHttpUrl().newBuilder()
+            val builder = "$BASE$path".toHttpUrl().newBuilder()
             params.forEach { (k, v) -> builder.addQueryParameter(k, v) }
-            val req = Request.Builder()
-                .url(builder.build())
-                .header("User-Agent", UA)
-                .header("Cookie", authHeader())
-                .header("Referer", "$BASE/disk/home")
-                .get()
-                .build()
             runCatching {
-                client.newCall(req).execute().use { resp ->
-                    resp.body?.string().orEmpty()
-                }
+                client.newCall(reqBuilder(builder.build().toString()).get().build())
+                    .execute().use { it.body?.string().orEmpty() }
             }.getOrDefault("")
         }
 
-    private suspend fun post(url: String, params: Map<String, String>): String =
+    private suspend fun post(path: String, params: Map<String, String>): String =
         withContext(Dispatchers.IO) {
             val body = FormBody.Builder().apply {
                 params.forEach { (k, v) -> add(k, v) }
             }.build()
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", UA)
-                .header("Cookie", authHeader())
-                .header("Referer", "$BASE/disk/home")
-                .post(body)
-                .build()
             runCatching {
-                client.newCall(req).execute().use { resp ->
-                    resp.body?.string().orEmpty()
-                }
+                client.newCall(reqBuilder("$BASE$path").post(body).build())
+                    .execute().use { it.body?.string().orEmpty() }
             }.getOrDefault("")
         }
 
     private inline fun <reified T> parse(text: String): T? =
         runCatching { json.decodeFromString<T>(text) }.getOrNull()
 
-    /** 是否登录态失效 */
-    fun isAuthError(errno: Int) = errno == -6 || errno == 111
+    fun isAuthError(errno: Int) = errno == -6 || errno == 111 || errno == 31045
 
-    suspend fun list(dir: String, page: Int = 1, num: Int = 100, order: String = "name", desc: Int = 0): FileListResponse {
+    /** errno -> 中文说明 */
+    fun errnoMessage(errno: Int, fallback: String = ""): String = when (errno) {
+        0 -> ""
+        -1 -> "服务端异常，请稍后再试"
+        -3 -> "文件不存在"
+        -6 -> "登录已失效，请重新登录"
+        -7 -> "文件名非法"
+        -8 -> "文件已存在"
+        -9 -> "目录不存在"
+        -10 -> "空间不足"
+        -11 -> "文件名过长"
+        -12 -> "文件已存在"
+        -15 -> "路径非法"
+        -19 -> "容量不足"
+        -31 -> "超出单次操作数量限制"
+        2 -> "参数错误"
+        111 -> "登录已失效"
+        31045 -> "user not exists"
+        31066 -> "文件不存在"
+        31180 -> "文件名包含非法字符"
+        31181 -> "文件已存在"
+        else -> fallback.ifBlank { "操作失败（$errno）" }
+    }
+
+    // ---------------- 读 ----------------
+
+    suspend fun list(
+        dir: String,
+        page: Int = 1,
+        num: Int = 200,
+        order: String = "name",
+        desc: Int = 0,
+    ): FileListResponse {
         val text = get(
-            "$BASE/api/list",
+            "/api/list",
             mapOf(
                 "dir" to dir,
                 "order" to order,
@@ -105,66 +128,32 @@ class PanApi(private val cookieProvider: () -> String) {
                 "web" to "1",
                 "clienttype" to "0",
                 "channel" to "chunlei",
-                "app_id" to "250528",
+                "app_id" to APP_ID,
             ),
         )
-        return parse<FileListResponse>(text) ?: FileListResponse(errno = -1, showMsg = "响应解析失败")
+        return parse<FileListResponse>(text)
+            ?: FileListResponse(errno = -1, showMsg = if (text.isBlank()) "网络请求失败" else "响应解析失败")
     }
 
     suspend fun quota(): QuotaResponse {
         val text = get(
-            "$BASE/api/quota",
-            mapOf("checkfree" to "1", "checkexpire" to "1", "clienttype" to "0", "app_id" to "250528"),
+            "/api/quota",
+            mapOf("checkfree" to "1", "checkexpire" to "1", "clienttype" to "0", "app_id" to APP_ID),
         )
         return parse<QuotaResponse>(text) ?: QuotaResponse(errno = -1, showMsg = "响应解析失败")
     }
 
     suspend fun userInfo(): UserInfoResponse {
         val text = get(
-            "$BASE/api/user/getinfo",
-            mapOf("clienttype" to "0", "app_id" to "250528", "web" to "1"),
+            "/api/user/getinfo",
+            mapOf("clienttype" to "0", "app_id" to APP_ID, "web" to "1"),
         )
         return parse<UserInfoResponse>(text) ?: UserInfoResponse(errno = -1, showMsg = "响应解析失败")
     }
 
-    /** 创建文件夹 */
-    suspend fun createFolder(path: String, name: String): SimpleResponse {
-        val text = post(
-            "$BASE/api/create",
-            mapOf("path" to path, "isdir" to "1", "block_list" to "[]", "name" to name, "clienttype" to "0", "app_id" to "250528"),
-        )
-        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
-    }
-
-    /** 重命名/移动/复制。opera: rename/move/copy；filelist 是 JSON 数组 */
-    suspend fun fileManager(opera: String, filelistJson: String, async: Int = 0): SimpleResponse {
-        val text = post(
-            "$BASE/api/filemanager",
-            mapOf(
-                "opera" to opera,
-                "async" to async.toString(),
-                "filelist" to filelistJson,
-                "clienttype" to "0",
-                "app_id" to "250528",
-            ),
-        )
-        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
-    }
-
-    /** 删除（支持批量），async=1 异步删除 */
-    suspend fun delete(paths: List<String>): SimpleResponse {
-        val listJson = paths.joinToString(",", "[", "]") { "\"${it.escapeJson()}\"" }
-        val text = post(
-            "$BASE/api/filemanager",
-            mapOf("opera" to "delete", "async" to "1", "filelist" to listJson, "clienttype" to "0", "app_id" to "250528"),
-        )
-        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
-    }
-
-    /** 搜索：key 为空时按文件名，dir 限当前目录 */
     suspend fun search(key: String, dir: String = "/"): FileListResponse {
         val text = get(
-            "$BASE/api/search",
+            "/api/search",
             mapOf(
                 "key" to key,
                 "dir" to dir,
@@ -172,7 +161,7 @@ class PanApi(private val cookieProvider: () -> String) {
                 "page" to "1",
                 "num" to "100",
                 "clienttype" to "0",
-                "app_id" to "250528",
+                "app_id" to APP_ID,
                 "web" to "1",
             ),
         )
@@ -183,7 +172,7 @@ class PanApi(private val cookieProvider: () -> String) {
     suspend fun dlink(fsIds: List<Long>): List<String> {
         val ids = fsIds.joinToString(",")
         val text = get(
-            "$BASE/api/download",
+            "/api/download",
             mapOf(
                 "sign" to "0",
                 "timestamp" to (System.currentTimeMillis() / 1000).toString(),
@@ -192,18 +181,115 @@ class PanApi(private val cookieProvider: () -> String) {
                 "channel" to "chunlei",
                 "web" to "1",
                 "clienttype" to "0",
-                "app_id" to "250528",
+                "app_id" to APP_ID,
             ),
         )
         val resp = parse<DlinkResponse>(text)
         return resp?.dlink?.map { it.dlink } ?: emptyList()
     }
 
-    /** 创建分享链接 */
-    suspend fun createShare(paths: List<String>, period: Int = 0, pwd: String = ""): ShareResponse {
-        val listJson = paths.joinToString(",", "[", "]") { "\"${it.escapeJson()}\"" }
+    // ---------------- 写 ----------------
+
+    /**
+     * 新建文件夹：/api/create，isdir=1，block_list 必须是 "[]"。
+     * 返回的 errno=0 即成功；-8/-12 表示已存在。
+     */
+    suspend fun createFolder(dir: String, name: String): SimpleResponse {
         val text = post(
-            "$BASE/api/share/set",
+            "/api/create",
+            mapOf(
+                "path" to dir,
+                "isdir" to "1",
+                "block_list" to "[]",
+                "name" to name,
+                "size" to "0",
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "channel" to "chunlei",
+                "web" to "1",
+            ),
+        )
+        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+    }
+
+    /**
+     * 重命名：/api/filemanager opera=rename。
+     * filelist 项需要 path + newname；异步关闭以便拿到明确结果。
+     */
+    suspend fun rename(path: String, newName: String): SimpleResponse {
+        val body = buildJsonArray {
+            add(buildJsonObject {
+                put("path", path)
+                put("newname", newName)
+            })
+        }.toString()
+        val text = post(
+            "/api/filemanager",
+            mapOf(
+                "opera" to "rename",
+                "async" to "0",
+                "onnest" to "fail",
+                "filelist" to body,
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "channel" to "chunlei",
+                "web" to "1",
+            ),
+        )
+        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+    }
+
+    /** 移动 / 复制：opera=move|copy，项需要 path + dest + newname */
+    suspend fun moveOrCopy(paths: List<String>, dest: String, copy: Boolean): SimpleResponse {
+        val body = buildJsonArray {
+            paths.forEach { p ->
+                add(buildJsonObject {
+                    put("path", p)
+                    put("dest", dest)
+                    put("newname", p.substringAfterLast('/'))
+                })
+            }
+        }.toString()
+        val text = post(
+            "/api/filemanager",
+            mapOf(
+                "opera" to if (copy) "copy" else "move",
+                "async" to "0",
+                "onnest" to "fail",
+                "filelist" to body,
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "channel" to "chunlei",
+                "web" to "1",
+            ),
+        )
+        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+    }
+
+    /** 删除：opera=delete，filelist 是路径字符串数组 */
+    suspend fun delete(paths: List<String>): SimpleResponse {
+        val body = buildJsonArray { paths.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }.toString()
+        val text = post(
+            "/api/filemanager",
+            mapOf(
+                "opera" to "delete",
+                "async" to "1",
+                "onnest" to "fail",
+                "filelist" to body,
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "channel" to "chunlei",
+                "web" to "1",
+            ),
+        )
+        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+    }
+
+    /** 创建分享 */
+    suspend fun createShare(paths: List<String>, period: Int = 0, pwd: String = ""): ShareResponse {
+        val body = buildJsonArray { paths.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }.toString()
+        val text = post(
+            "/api/share/set",
             mapOf(
                 "period" to period.toString(),
                 "pwd" to pwd,
@@ -211,35 +297,28 @@ class PanApi(private val cookieProvider: () -> String) {
                 "channel_list" to "[]",
                 "schannel" to "4",
                 "clienttype" to "0",
-                "app_id" to "250528",
-                "fid_list" to listJson,
+                "app_id" to APP_ID,
+                "fid_list" to body,
             ),
         )
         return parse<ShareResponse>(text) ?: ShareResponse(errno = -1, showMsg = "响应解析失败")
     }
 
-    /** 取消分享 */
     suspend fun cancelShare(shareIds: List<Long>): SimpleResponse {
         val text = post(
-            "$BASE/api/share/cancel",
-            mapOf("shareid_list" to shareIds.joinToString(",", "[", "]"), "clienttype" to "0", "app_id" to "250528"),
+            "/api/share/cancel",
+            mapOf("shareid_list" to shareIds.joinToString(",", "[", "]"), "clienttype" to "0", "app_id" to APP_ID),
         )
         return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
     }
 
-    private fun String.escapeJson(): String =
-        replace("\\", "\\\\").replace("\"", "\\\"")
+    // ---------------- 上传（xpan 分片） ----------------
 
-    // ---------- 上传（xpan 分片） ----------
-
-    suspend fun xpanPrecreate(
-        targetPath: String,
-        size: Long,
-        parentDir: String,
-    ): PrecreateResponse {
-        val blockList = """[${(0 until ((size + BLOCK_SIZE - 1) / BLOCK_SIZE)).joinToString(",") { "\"0\"" }}]"""
+    suspend fun xpanPrecreate(targetPath: String, size: Long, parentDir: String): PrecreateResponse {
+        val blockCount = ((size + BLOCK_SIZE - 1) / BLOCK_SIZE).coerceAtLeast(1)
+        val blockList = (0 until blockCount).joinToString(",", "[", "]") { "\"0\"" }
         val text = post(
-            "$BASE/rest/2.0/xpan/file?method=precreate",
+            "/rest/2.0/xpan/file?method=precreate",
             mapOf(
                 "path" to targetPath,
                 "size" to size.toString(),
@@ -252,7 +331,6 @@ class PanApi(private val cookieProvider: () -> String) {
         return parse<PrecreateResponse>(text) ?: PrecreateResponse(errno = -1, showMsg = "预创建响应解析失败")
     }
 
-    /** 上传单分片，成功返回 true */
     suspend fun xpanUpload(uploadId: String, targetPath: String, offset: Long, part: java.io.File): Boolean =
         withContext(Dispatchers.IO) {
             val body = okhttp3.MultipartBody.Builder()
@@ -264,24 +342,21 @@ class PanApi(private val cookieProvider: () -> String) {
                     part.asRequestBody("application/octet-stream".toMediaType()),
                 )
                 .build()
-            val url = "$BASE/rest/2.0/xpan/file?method=upload&type=tmpfile&path=${java.net.URLEncoder.encode(targetPath, "UTF-8")}&uploadid=$uploadId"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", UA)
-                .header("Cookie", authHeader())
-                .post(body)
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val t = resp.body?.string().orEmpty()
-                (parse<UploadSliceResponse>(t)?.errno ?: -1) == 0
-            }
+            val url = "$BASE/rest/2.0/xpan/file?method=upload&type=tmpfile" +
+                "&path=${java.net.URLEncoder.encode(targetPath, "UTF-8")}&uploadid=$uploadId"
+            runCatching {
+                client.newCall(reqBuilder(url).post(body).build()).execute().use { resp ->
+                    val t = resp.body?.string().orEmpty()
+                    (parse<UploadSliceResponse>(t)?.errno ?: -1) == 0
+                }
+            }.getOrDefault(false)
         }
 
-    /** 通知服务端分片已完成，生成文件 */
     suspend fun xpanCreate(targetPath: String, size: Long, uploadId: String, parentDir: String): SimpleResponse {
-        val blockList = """[${(0 until ((size + BLOCK_SIZE - 1) / BLOCK_SIZE)).joinToString(",") { "\"0\"" }}]"""
+        val blockCount = ((size + BLOCK_SIZE - 1) / BLOCK_SIZE).coerceAtLeast(1)
+        val blockList = (0 until blockCount).joinToString(",", "[", "]") { "\"0\"" }
         val text = post(
-            "$BASE/rest/2.0/xpan/file?method=create",
+            "/rest/2.0/xpan/file?method=create",
             mapOf(
                 "path" to targetPath,
                 "size" to size.toString(),
@@ -293,5 +368,4 @@ class PanApi(private val cookieProvider: () -> String) {
         )
         return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "创建文件响应解析失败")
     }
-
 }
