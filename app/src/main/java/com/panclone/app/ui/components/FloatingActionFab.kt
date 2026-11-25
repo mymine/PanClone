@@ -98,7 +98,7 @@ fun FloatingActionFab(
                     shape = { CircleShape },
                     effects = {
                         vibrancy()
-                        blur(40.dp.toPx())
+                        blur(20.dp.toPx())
                     },
                     onDrawSurface = {
                         drawRect(
@@ -147,7 +147,7 @@ private fun FabPill(
                 shape = { RoundedCornerShape(24.dp) },
                 effects = {
                     vibrancy()
-                    blur(40.dp.toPx())
+                    blur(20.dp.toPx())
                 },
                 onDrawSurface = {
                     drawRect(

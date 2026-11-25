@@ -42,7 +42,7 @@ data class AppColors(
 
 val LocalAppColors = staticCompositionLocalOf {
     AppColors(
-        pageBackground = Color(0xFFF2F2F7),
+        pageBackground = Color(0xFFFFFFFF),
         cardBackground = Color(0xFFFFFFFF),
         cardSecondary = Color(0xFFF2F2F7),
         barBackground = Color(0xE6F9F9F9),
@@ -61,7 +61,7 @@ val LocalAppColors = staticCompositionLocalOf {
 }
 
 private val LightColors = AppColors(
-    pageBackground = Color(0xFFF2F2F7),
+    pageBackground = Color(0xFFFFFFFF),
     cardBackground = Color(0xFFFFFFFF),
     cardSecondary = Color(0xFFF2F2F7),
     barBackground = Color(0xF2F9F9F9),

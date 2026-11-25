@@ -34,7 +34,7 @@ fun TopFadeBlur(
                 shape = { RoundedCornerShape(0.dp) },
                 effects = {
                     vibrancy()
-                    blur(40.dp.toPx())
+                    blur(8.dp.toPx())
                     lens(24.dp.toPx(), 24.dp.toPx())
                 },
                 onDrawSurface = { drawRect(container) },
