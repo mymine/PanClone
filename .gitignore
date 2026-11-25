@@ -1,0 +1,20 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx
+release.jks
+keystore.properties
+
+# 本地规划与调研
+调研/
+*.md.bak
+task_plan.md
+findings.md
+progress.md
+签名/

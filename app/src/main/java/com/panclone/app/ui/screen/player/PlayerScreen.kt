@@ -1,0 +1,231 @@
+package com.panclone.app.ui.screen.player
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import com.panclone.app.data.model.PanFile
+import com.panclone.app.ui.theme.LocalAppColors
+import com.panclone.app.util.formatDuration
+
+/**
+ * 在线视频播放：ExoPlayer + 液态玻璃风格控制层。
+ */
+@Composable
+fun PlayerScreen(
+    file: PanFile?,
+    onBack: () -> Unit,
+    vm: PlayerViewModel = viewModel(),
+) {
+    val state by vm.state.collectAsState()
+    val colors = LocalAppColors.current
+    val ctx = LocalContext.current
+
+    LaunchedEffect(file) { file?.let { vm.load(it) } }
+
+    // 直链就绪前不创建播放器
+    if (vm.url.isBlank()) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            if (state.error.isNotBlank()) {
+                Text(state.error, color = Color.White, modifier = Modifier.padding(32.dp))
+            } else {
+                CircularProgressIndicator(color = Color.White)
+            }
+        }
+        return
+    }
+
+    val player = remember {
+        ExoPlayer.Builder(ctx).build().apply {
+            setMediaItem(MediaItem.fromUri(vm.url))
+            playWhenReady = true
+            prepare()
+            seekTo(vm.startPositionMs)
+        }
+    }
+
+    var isPlaying by remember { mutableStateOf(true) }
+    var position by remember { mutableLongStateOf(vm.startPositionMs) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var sliderPos by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf(1f) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var lockedLandscape by remember { mutableStateOf(false) }
+
+    // 进度轮询
+    LaunchedEffect(Unit) {
+        while (true) {
+            position = player.currentPosition
+            duration = player.duration.coerceAtLeast(0)
+            isPlaying = player.isPlaying
+            if (!dragging) {
+                sliderPos = if (duration > 0) position.toFloat() / duration else 0f
+            }
+            vm.rememberProgress(position, duration)
+            kotlinx.coroutines.delay(500)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            vm.saveProgress(position, duration)
+            player.release()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { c ->
+                PlayerView(c).apply {
+                    this.player = player
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+            },
+        )
+
+        // 点击切换控制层
+        Box(
+            Modifier.fillMaxSize().clickable { controlsVisible = !controlsVisible },
+        )
+
+        if (state.preparing) {
+            CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+        }
+        if (state.error.isNotBlank()) {
+            Text(
+                state.error,
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center).padding(32.dp),
+            )
+        }
+
+        if (controlsVisible) {
+            // 顶部栏
+            Row(
+                Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { onBack() }) {
+                    Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
+                }
+                Text(
+                    state.title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = {
+                    lockedLandscape = !lockedLandscape
+                    (ctx as? Activity)?.requestedOrientation =
+                        if (lockedLandscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }) {
+                    Icon(Icons.Default.Fullscreen, "横屏", tint = Color.White)
+                }
+            }
+
+            // 底部控制条
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(Color(0x99000000))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatDuration(position), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Slider(
+                        value = sliderPos,
+                        onValueChange = { v -> sliderPos = v; dragging = true },
+                        onValueChangeFinished = {
+                            dragging = false
+                            player.seekTo((sliderPos * duration).toLong())
+                        },
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    )
+                    Text(formatDuration(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = {
+                        if (isPlaying) player.pause() else player.play()
+                    }) {
+                        Icon(
+                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            "播放/暂停",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        listOf(0.5f, 1f, 1.5f, 2f).forEach { s ->
+                            Text(
+                                "${s}x",
+                                color = if (speed == s) colors.accent else Color.White.copy(alpha = 0.7f),
+                                fontWeight = if (speed == s) FontWeight.Bold else FontWeight.Normal,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier
+                                    .clickable {
+                                        speed = s
+                                        player.setPlaybackSpeed(s)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(1.dp))
+            }
+        }
+    }
+}
