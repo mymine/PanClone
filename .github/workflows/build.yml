@@ -32,8 +32,8 @@ jobs:
           SDKMANAGER=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
           echo "sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          # API 37 使用小版本号命名：platforms;android-37.0
-          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+          # Compose 1.13 要求 compileSdk >= 37.1，装 37.2
+          "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
           echo "=== platforms ==="; ls $ANDROID_HOME/platforms
           echo "=== build-tools ==="; ls $ANDROID_HOME/build-tools
 

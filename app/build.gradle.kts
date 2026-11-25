@@ -14,7 +14,9 @@ val keystoreProps = Properties().apply {
 
 android {
     namespace = "com.panclone.app"
+    // Compose 1.13 要求 compileSdk >= 37.1，37.2 = API 37 + minor 2
     compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.panclone.app"
