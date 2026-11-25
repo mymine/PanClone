@@ -92,6 +92,7 @@ fun FilesScreen(
     val state by vm.state.collectAsState()
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
     var renameTarget by remember { mutableStateOf<PanFile?>(null) }
     var deleteTargets by remember { mutableStateOf<List<PanFile>>(emptyList()) }
@@ -109,12 +110,20 @@ fun FilesScreen(
         }
     }
 
+    // 返回（PanNative 逻辑）：键盘开着→系统收起；多选→取消；搜索→退出；子目录→上级
     BackHandler(enabled = state.selectMode || state.path != "/" || state.searching) {
         when {
             state.selectMode -> vm.cancelSelect()
-            state.searching -> { keyword = ""; vm.setSearching(false) }
+            state.searching -> { keyword = ""; focusManager.clearFocus(); vm.setSearching(false) }
             state.path != "/" -> vm.goUp()
         }
+    }
+
+    // 键盘收起后清除焦点，搜索框里不再留闪烁的光标
+    val imeBottom = androidx.compose.foundation.layout.WindowInsets.ime
+        .getBottom(androidx.compose.ui.platform.LocalDensity.current)
+    LaunchedEffect(imeBottom) {
+        if (imeBottom == 0 && state.searching) focusManager.clearFocus()
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -225,6 +234,12 @@ fun FilesScreen(
                                 color = colors.textPrimary,
                             ),
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+                            ),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                                onSearch = { focusManager.clearFocus() },
+                            ),
                             decorationBox = { inner ->
                                 Box {
                                     if (keyword.isEmpty()) {
@@ -490,10 +505,15 @@ private fun FileGridCell(
     Column(
         Modifier
             .padding(6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                when {
+                    selected -> colors.accent.copy(alpha = 0.14f)
+                    else -> colors.cardBackground
+                },
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
