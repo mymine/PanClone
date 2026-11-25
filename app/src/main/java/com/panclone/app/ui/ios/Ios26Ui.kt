@@ -706,22 +706,4 @@ fun Ios26EditTextDialog(
     }
 }
 
-/**
- * 图片长按动作面板。
- *
- * 直接复用「全屏预览大图时长按弹出」的那套原生 AlertDialog —— 它在状态栏
- * 表现上已经验证完美（不会把状态栏改成灰底），因此长按图片的入口也走同一实现。
- */
-@Composable
-fun Ios26ImageActionsDialog(
-    url: String,
-    allUrls: List<String> = listOf(url),
-    userAgent: String? = null,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    LaunchedEffect(url) {
-        ImageShowUtil.showSaveImgDialog(context, url, allUrls, userAgent)
-        onDismiss()
-    }
-}
+
