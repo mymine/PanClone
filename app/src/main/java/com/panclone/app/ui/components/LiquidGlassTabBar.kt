@@ -135,6 +135,7 @@ fun LiquidGlassTabBar(
                     selected = index == selectedIndex,
                     badge = if (index == 1) badge else 0,
                     onClick = { onSelected(index) },
+                    index = index,
                 )
             }
         }
@@ -234,6 +235,9 @@ private fun LiquidBottomTabs(
         }
 
         // 外层：液态玻璃胶囊容器（backdrop = 页面内容，模糊背后）
+        CompositionLocalProvider(
+            LocalLiquidBottomTabPosition provides dampedDragAnimation.value,
+        ) {
         Row(
             Modifier
                 .graphicsLayer {
@@ -262,11 +266,13 @@ private fun LiquidBottomTabs(
             verticalAlignment = Alignment.CenterVertically,
             content = content,
         )
+        }
 
         // 内容层（隐藏，仅用于捕获 backdrop，提供真实内容给气泡折射）
         val contentScale = lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
         CompositionLocalProvider(
             LocalLiquidBottomTabScale provides contentScale,
+            LocalLiquidBottomTabPosition provides dampedDragAnimation.value,
         ) {
             Row(
                 Modifier
@@ -354,6 +360,7 @@ private fun LiquidBottomTabs(
 }
 
 private val LocalLiquidBottomTabScale = staticCompositionLocalOf { 1f }
+private val LocalLiquidBottomTabPosition = staticCompositionLocalOf { 0f }
 
 /** 单个 tab 项（Compose）。用 weight(1f) 均分底栏宽度。 */
 @Composable
@@ -362,11 +369,15 @@ private fun RowScope.LiquidTabItem(
     selected: Boolean,
     badge: Int,
     onClick: () -> Unit,
+    index: Int = 0,
 ) {
     val scale = LocalLiquidBottomTabScale.current
+    val bubblePosition = LocalLiquidBottomTabPosition.current
     val selectedColor = Color(0xFF0088FF)
     val unselectedColor = Color(0xFF9AA8BB)
-    val tint = if (selected) selectedColor else unselectedColor
+    // 气泡经过该 tab 时立即变色
+    val isSelected = kotlin.math.abs(bubblePosition - index) < 0.5f
+    val tint = if (isSelected) selectedColor else unselectedColor
 
     Column(
         modifier = Modifier
