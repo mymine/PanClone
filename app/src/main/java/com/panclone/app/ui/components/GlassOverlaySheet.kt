@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,7 +88,7 @@ private fun GlassSheetFrame(
             Modifier
                 .widthIn(max = 360.dp)
                 .padding(horizontal = 26.dp)
-                .androidx.compose.ui.graphics.graphicsLayer {
+                .graphicsLayer {
                     this.alpha = alpha
                     scaleX = scale
                     scaleY = scale
