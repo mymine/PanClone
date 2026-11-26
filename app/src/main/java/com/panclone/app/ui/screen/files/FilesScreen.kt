@@ -117,16 +117,19 @@ fun FilesScreen(
     var lastScrollPos by remember { mutableStateOf(0L) }
     LaunchedEffect(state.viewMode) {
         lastScrollPos = 0L
-        snapshotFlow {
-            val st = if (state.viewMode == ViewMode.LIST) listState else gridState
-            st.firstVisibleItemIndex * 1_000_000L + st.firstVisibleItemScrollOffset
-        }.collect { pos ->
+        val flow = if (state.viewMode == ViewMode.LIST) {
+            snapshotFlow { listState.firstVisibleItemIndex * 1_000_000L + listState.firstVisibleItemScrollOffset }
+        } else {
+            snapshotFlow { gridState.firstVisibleItemIndex * 1_000_000L + gridState.firstVisibleItemScrollOffset }
+        }
+        flow.collect { pos ->
             if (lastScrollPos > 0) {
                 if (pos > lastScrollPos + 40) onFabVisibility(true)
                 else if (pos < lastScrollPos - 40) onFabVisibility(false)
             }
             lastScrollPos = pos
         }
+    }
     }
 
     LaunchedEffect(state.message) {
@@ -680,50 +683,51 @@ private fun SelectToolbar(
     backdrop: com.kyant.backdrop.Backdrop? = null,
 ) {
     val colors = LocalAppColors.current
-    Column(
+    Box(
         Modifier
             .padding(horizontal = 12.dp)
             .padding(bottom = 96.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp)),
     ) {
-        // 毛玻璃底（实时模糊背后内容；backdrop 未传时退化为实色）
+        // 毛玻璃底：实时模糊背后滑过的列表内容（backdrop 未传时退化为实色）
         if (backdrop != null) {
-            TopFadeBlur(backdrop = backdrop, modifier = Modifier.matchParentSize())
+            com.panclone.app.ui.components.TopFadeBlur(
+                backdrop = backdrop,
+                modifier = Modifier.matchParentSize(),
+            )
         } else {
             Box(Modifier.matchParentSize().background(colors.cardBackground))
         }
         Column(Modifier.padding(vertical = 8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                if (allSelected) "取消全选" else "全选",
-                fontSize = 14.sp, color = colors.accent,
-                modifier = Modifier.clickable(onClick = onSelectAll).padding(6.dp),
-            )
-            Text(
-                "已选 $count 项",
-                fontSize = 14.sp, color = colors.textSecondary,
-                modifier = Modifier.padding(6.dp),
-            )
-            Text(
-                "取消", fontSize = 14.sp, color = colors.accent,
-                modifier = Modifier.clickable(onClick = onCancel).padding(6.dp),
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            BarAction("下载", onClick = onDownload)
-            BarAction("分享", onClick = onShare)
-            BarAction("复制", onClick = onCopy)
-            BarAction("移动", onClick = onMove)
-            BarAction("删除", danger = true, onClick = onDelete)
-        }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    if (allSelected) "取消全选" else "全选",
+                    fontSize = 14.sp, color = colors.accent,
+                    modifier = Modifier.clickable(onClick = onSelectAll).padding(6.dp),
+                )
+                Text(
+                    "已选 $count 项",
+                    fontSize = 14.sp, color = colors.textSecondary,
+                    modifier = Modifier.padding(6.dp),
+                )
+                Text(
+                    "取消",
+                    fontSize = 14.sp, color = colors.accent,
+                    modifier = Modifier.clickable(onClick = onCancel).padding(6.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                BarAction("下载", onClick = onDownload)
+                BarAction("分享", onClick = onShare)
+                BarAction("复制", onClick = onCopy)
+                BarAction("移动", onClick = onMove)
+                BarAction("删除", danger = true, onClick = onDelete)
+            }
         }
     }
 }

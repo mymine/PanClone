@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.panclone.app.ui.screen.files
 
 import androidx.compose.foundation.background
@@ -78,7 +80,6 @@ fun PanSheet(
         containerColor = colors.cardBackground,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = null,
-        windowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
         content = content,
     )
 }
