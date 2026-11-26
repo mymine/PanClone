@@ -552,7 +552,7 @@ class PanApi(private val cookieProvider: () -> String) {
         val bdstoken = Regex("\"bdstoken\":\"([^\"]+)\"").find(text)?.groupValues?.get(1).orEmpty()
         val token = Regex("\"token\":\"([^\"]+)\"").find(text)?.groupValues?.get(1)
             ?.replace("\\/", "/").orEmpty()
-        val uk = Regex("\"uk\":(\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val uk = Regex("\"uk\":(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         android.util.Log.i("PanApi", "templateVariables len=${text.length} bdstoken=${bdstoken.length} token=${token.length}")
         return TemplateVariables(bdstoken = bdstoken, token = token, uk = uk)
     }
