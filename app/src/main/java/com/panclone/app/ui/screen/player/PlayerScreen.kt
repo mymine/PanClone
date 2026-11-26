@@ -106,14 +106,6 @@ fun PlayerScreen(
             prepare()
         }
     }
-    // 切画质/重建后恢复进度与倍速
-    LaunchedEffect(player, state.resumePositionMs, speed) {
-        if (state.resumePositionMs > 0 && player.duration > 0) {
-            player.seekTo(state.resumePositionMs.coerceAtMost(player.duration))
-        }
-        player.setPlaybackSpeed(speed)
-    }
-
     var isPlaying by remember { mutableStateOf(true) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -122,6 +114,14 @@ fun PlayerScreen(
     var speed by remember { mutableStateOf(1f) }
     var controlsVisible by remember { mutableStateOf(true) }
     var lockedLandscape by remember { mutableStateOf(false) }
+
+    // 切画质/重建后恢复进度与倍速（必须在 speed 声明之后）
+    LaunchedEffect(player, state.resumePositionMs, speed) {
+        if (state.resumePositionMs > 0 && player.duration > 0) {
+            player.seekTo(state.resumePositionMs.coerceAtMost(player.duration))
+        }
+        player.setPlaybackSpeed(speed)
+    }
 
     // 返回键与顶部返回始终是正常退出，绝不进入画中画；
     // 只有按 Home 离开任务时才由系统自动进入画中画。
