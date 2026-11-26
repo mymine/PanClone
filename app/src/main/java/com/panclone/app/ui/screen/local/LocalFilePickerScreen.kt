@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -181,7 +182,14 @@ fun LocalFilePickerScreen(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .background(colors.cardBackground.copy(alpha = 0.96f))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            colors.barBackground.copy(alpha = 0.78f),
+                            colors.barBackground.copy(alpha = 0.62f),
+                        )
+                    )
+                )
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         ) {
             Box(
@@ -196,19 +204,24 @@ fun LocalFilePickerScreen(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Default.Folder,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    if (mode == LocalPickerMode.FOLDER) "选择当前文件夹"
-                    else "上传已选 ${selected.size} 个文件",
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 28.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (mode == LocalPickerMode.FOLDER) "选择当前文件夹"
+                        else "上传已选 ${selected.size} 个文件",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }

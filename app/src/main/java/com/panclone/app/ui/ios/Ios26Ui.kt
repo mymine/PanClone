@@ -81,9 +81,14 @@ import kotlinx.coroutines.launch
 
 val Ios26DialogShape = RoundedCornerShape(26.dp)
 
-/** 弹窗卡片底色：完全不透明，避免透出灰底显得脏。 */
+/** 弹窗卡片底色：跟随底栏玻璃的半透明色。 */
 @Composable
-fun ios26CardColor(): Color = MaterialTheme.colorScheme.surfaceContainerHigh
+fun ios26CardColor(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() >= 0.5f) {
+        Color(0xFFFAFAFA).copy(alpha = 0.80f)
+    } else {
+        Color(0xFF121212).copy(alpha = 0.82f)
+    }
 
 /** 弹窗 / 卡片的发丝描边色。 */
 @Composable
@@ -198,13 +203,9 @@ fun Ios26Dialog(
                         Brush.verticalGradient(
                             listOf(
                                 ios26CardColor(),
-                                ios26CardColor().copy(alpha = 0.97f),
+                                ios26CardColor().copy(alpha = ios26CardColor().alpha * 0.92f),
                             )
                         )
-                    )
-                    .then(
-                        if (dark) Modifier
-                        else Modifier.border(0.7.dp, ios26Hairline(), Ios26DialogShape)
                     ),
                 content = content,
             )
@@ -359,17 +360,9 @@ fun Ios26ActionSheet(
                     )
                 }
             }
-            HorizontalDivider(thickness = 0.6.dp, color = ios26Hairline())
         }
         actions.forEachIndexed { index, action ->
             Ios26ActionRow(action) { action.onClick() }
-            if (index != actions.lastIndex) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(start = 52.dp),
-                    thickness = 0.6.dp,
-                    color = ios26Hairline(),
-                )
-            }
         }
         HorizontalDivider(thickness = 0.6.dp, color = ios26Hairline())
         Ios26DialogButton(
