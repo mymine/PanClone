@@ -758,16 +758,8 @@ private fun FileRow(
     val colors = LocalAppColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val shape = if (selected) {
-        RoundedCornerShape(Radius.card)
-    } else {
-        RoundedCornerShape(
-            topStart = if (isFirst) Radius.card else 0.dp,
-            topEnd = if (isFirst) Radius.card else 0.dp,
-            bottomStart = if (isLast) Radius.card else 0.dp,
-            bottomEnd = if (isLast) Radius.card else 0.dp,
-        )
-    }
+    // 全行统一圆角：按压/长按的半透明高亮必须是圆角，中间行不能露直角
+    val shape = RoundedCornerShape(Radius.card)
 
     Row(
         Modifier
