@@ -5,8 +5,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,11 +28,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,7 +76,7 @@ fun AudioMiniPlayer(
     backdrop: Backdrop,
     onOpen: () -> Unit,
     onDismissed: () -> Unit,
-    onExpand: () -> Unit,
+    onExpandProgress: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
@@ -85,12 +85,15 @@ fun AudioMiniPlayer(
     else Color(0xFF121212).copy(alpha = 0.55f)
     val scope = rememberCoroutineScope()
     var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+    val maxLift = 160f
 
     Box(
         modifier
             .height(64.dp)
             .graphicsLayer {
                 translationX = offsetX
+                translationY = offsetY
                 alpha = (1f - abs(offsetX) / 420f).coerceIn(0.2f, 1f)
             }
             .drawBackdrop(
@@ -104,21 +107,33 @@ fun AudioMiniPlayer(
                 onDrawSurface = { drawRect(container) },
             )
             .pointerInput(Unit) {
-                var totalX = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { totalX = 0f },
-                    onHorizontalDrag = { _, dragAmount ->
-                        totalX += dragAmount
-                        offsetX = (offsetX + dragAmount).coerceIn(-220f, 220f)
+                detectDragGestures(
+                    onDrag = { _, drag ->
+                        offsetX += drag.x
+                        offsetY = (offsetY + drag.y).coerceIn(-maxLift, 0f)
+                        onExpandProgress((offsetY / -maxLift).coerceIn(0f, 1f))
                     },
                     onDragEnd = {
-                        if (abs(totalX) > 150f) {
-                            AudioPlaybackManager.dismissAndStop()
-                            onDismissed()
+                        when {
+                            abs(offsetX) > 150f -> {
+                                AudioPlaybackManager.dismissAndStop()
+                                onDismissed()
+                            }
+                            offsetY < -maxLift * 0.35f -> onOpen()
                         }
-                        scope.launch { offsetX = 0f }
+                        scope.launch {
+                            offsetX = 0f
+                            offsetY = 0f
+                            onExpandProgress(0f)
+                        }
                     },
-                    onDragCancel = { scope.launch { offsetX = 0f } },
+                    onDragCancel = {
+                        scope.launch {
+                            offsetX = 0f
+                            offsetY = 0f
+                            onExpandProgress(0f)
+                        }
+                    },
                 )
             }
             .clickable(onClick = onOpen),

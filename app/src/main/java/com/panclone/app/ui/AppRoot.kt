@@ -275,11 +275,7 @@ fun AppRoot(
                                 screen = Screen.AUDIO
                             },
                             onDismissed = {},
-                            onExpand = {
-                                previewItems = playback.queue
-                                previewIndex = playback.index.coerceIn(playback.queue.indices)
-                                screen = Screen.AUDIO
-                            },
+                            onExpandProgress = {},
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth(0.92f)
