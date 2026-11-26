@@ -161,7 +161,7 @@ fun AppRoot(
             val filesVm: FilesViewModel = viewModel()
             val filesState by filesVm.state.collectAsState()
             val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val miniVisible = playback.hasMedia && playback.queue.isNotEmpty() && !filesState.selectMode
+            val miniVisible = playback.hasMedia && playback.queue.isNotEmpty()
 
             var fabShown by remember { mutableStateOf(false) }
 
@@ -210,7 +210,6 @@ fun AppRoot(
                                             }
                                             previewIndex = previewItems.indexOfFirst { it.fsId == file.fsId }.coerceAtLeast(0)
                                             AudioPlaybackManager.playQueue(previewItems, previewIndex)
-                                            screen = Screen.AUDIO
                                         }
                                     }
                                 },
@@ -225,7 +224,6 @@ fun AppRoot(
                                         previewItems = queue
                                         previewIndex = index.coerceIn(queue.indices)
                                         AudioPlaybackManager.playQueue(previewItems, previewIndex)
-                                        screen = Screen.AUDIO
                                     },
                                 )
                             }

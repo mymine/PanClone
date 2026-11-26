@@ -139,8 +139,16 @@ fun FilesScreen(
         }
         flow.collect { pos ->
             if (lastScrollPos > 0) {
-                if (pos > lastScrollPos + 40) onFabVisibility(true)
-                else if (pos < lastScrollPos - 40) onFabVisibility(false)
+                val delta = pos - lastScrollPos
+                if (state.path == "/") {
+                    // 根目录：沿用原逻辑（上滑隐藏、下滑显示）
+                    if (delta > 40) onFabVisibility(false)
+                    else if (delta < -40) onFabVisibility(true)
+                } else {
+                    // 子目录：上滑显示、下滑隐藏
+                    if (delta > 40) onFabVisibility(true)
+                    else if (delta < -40) onFabVisibility(false)
+                }
             }
             lastScrollPos = pos
         }
