@@ -68,6 +68,7 @@ object AudioPlaybackManager {
     private const val EDGE = 2
     /** 直链最长复用 2 小时，超时视为过期、强制重取，避免播到失效链。 */
     private const val URL_TTL_MS = 2L * 60 * 60 * 1000
+    private const val ARTWORK_MAX_SIDE = 320
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val urls = ConcurrentHashMap<Long, String>()
@@ -418,7 +419,11 @@ object AudioPlaybackManager {
         _artwork.value[file.fsId]?.let { return it }
         val cache = artworkFile(file.fsId)
         if (cache.exists()) {
-            return runCatching { cache.readBytes() }.getOrNull()?.also { putArtwork(file.fsId, it) }
+            val cached = runCatching { cache.readBytes() }.getOrNull() ?: return null
+            val ready = if (isArtworkCompressed(cached)) cached else compressArtwork(cached) ?: return null
+            if (ready !== cached) runCatching { cache.writeBytes(ready) }
+            putArtwork(file.fsId, ready)
+            return ready
         }
         val bytes = readArtwork(url) ?: return null
         runCatching {
@@ -445,13 +450,22 @@ object AudioPlaybackManager {
         } finally {
             runCatching { retriever.release() }
         }
-        raw?.let { compressArtwork(it) }
+        raw?.let { if (isArtworkCompressed(it)) it else compressArtwork(it) }
+    }
+
+    /** 已是 JPEG 且最大边不超过阈值时直接复用，避免重复压缩。 */
+    private fun isArtworkCompressed(bytes: ByteArray): Boolean {
+        if (bytes.size < 4 || bytes[0] != 0xFF.toByte() || bytes[1] != 0xD8.toByte()) return false
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        return bounds.outWidth > 0 && bounds.outHeight > 0 &&
+            maxOf(bounds.outWidth, bounds.outHeight) <= ARTWORK_MAX_SIDE
     }
 
     /** 内嵌封面可能是几 MB 原图，压到最大边 320px/JPEG80，通常几十 KB。 */
     private fun compressArtwork(raw: ByteArray): ByteArray? {
         val src = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
-        val maxSide = 320
+        val maxSide = ARTWORK_MAX_SIDE
         val scale = minOf(1f, maxSide.toFloat() / maxOf(src.width, src.height).coerceAtLeast(1))
         val w = (src.width * scale).toInt().coerceAtLeast(1)
         val h = (src.height * scale).toInt().coerceAtLeast(1)
@@ -468,12 +482,13 @@ object AudioPlaybackManager {
     }
 
     private fun cacheArtwork(id: Long, bytes: ByteArray) {
-        putArtwork(id, bytes)
+        val ready = if (isArtworkCompressed(bytes)) bytes else compressArtwork(bytes) ?: return
+        putArtwork(id, ready)
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val target = artworkFile(id)
                 target.parentFile?.mkdirs()
-                target.writeBytes(bytes)
+                target.writeBytes(ready)
             }
         }
     }

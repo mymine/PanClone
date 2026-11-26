@@ -63,7 +63,8 @@ fun FloatingActionFab(
 ) {
     val colors = LocalAppColors.current
     val light = androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() >= 0.5f
-    val container = if (light) Color(0xFFFAFAFA).copy(alpha = 0.55f)
+    // 白天模式加一点淡蓝玻璃效果
+    val container = if (light) Color(0xFFDCEBFF).copy(alpha = 0.62f)
     else Color(0xFF121212).copy(alpha = 0.55f)
     var expanded by remember { mutableStateOf(false) }
     val rotate by animateFloatAsState(

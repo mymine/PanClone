@@ -189,6 +189,7 @@ fun FilesScreen(
     }
 
     fun openItem(file: PanFile) {
+        vm.clearHighlight()
         rememberScrollPosition()
         if (file.isDirectory) vm.enter(file) else onOpenFile(file, state.items)
     }
@@ -369,7 +370,7 @@ fun FilesScreen(
                         Spacer(Modifier.width(8.dp))
                         androidx.compose.foundation.text.BasicTextField(
                             value = keyword,
-                            onValueChange = { keyword = it },
+                            onValueChange = { keyword = it; vm.clearHighlight() },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -759,11 +760,11 @@ private fun FileRow(
                 when {
                     highlighted -> colors.danger.copy(alpha = 0.18f)
                     selected -> colors.accent.copy(alpha = 0.12f)
-                    pressed -> colors.press
                     // 列表行必须有不透明底：否则行间露出页面背景，顶栏/FAB 采样时几乎没有内容可模糊。
                     else -> colors.cardBackground
                 },
             )
+            .background(if (pressed) colors.accent.copy(alpha = 0.12f) else Color.Transparent)
             .then(
                 if (highlighted) Modifier.border(2.dp, colors.danger, shape) else Modifier,
             )
@@ -830,12 +831,14 @@ private fun FileGridCell(
     onLongClick: () -> Unit,
 ) {
     val colors = LocalAppColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Column(
         Modifier
             .padding(6.dp)
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -847,6 +850,7 @@ private fun FileGridCell(
                     else -> Color.Transparent
                 },
             )
+            .background(if (pressed) colors.accent.copy(alpha = 0.12f) else Color.Transparent)
             .then(
                 if (highlighted) Modifier.border(2.dp, colors.danger, RoundedCornerShape(14.dp))
                 else Modifier,

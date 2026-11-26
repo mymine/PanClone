@@ -186,6 +186,12 @@ class FilesViewModel : ViewModel() {
         load(parent, highlightFsId = file.fsId)
     }
 
+    fun clearHighlight() {
+        if (_state.value.highlightedFsId != null) {
+            _state.value = _state.value.copy(highlightedFsId = null)
+        }
+    }
+
     // ---------------- 排序 / 展示 ----------------
 
     fun setSort(field: SortField) {
@@ -193,6 +199,7 @@ class FilesViewModel : ViewModel() {
         _state.value = s.copy(
             sortBy = field,
             items = sortItems(s.items, field, s.sortAsc),
+            highlightedFsId = null,
         )
         session.sortPref = field.name
     }
@@ -202,20 +209,25 @@ class FilesViewModel : ViewModel() {
         _state.value = s.copy(
             sortAsc = ascending,
             items = sortItems(s.items, s.sortBy, ascending),
+            highlightedFsId = null,
         )
         session.sortAsc = ascending
     }
 
     fun setViewMode(mode: ViewMode) {
         if (_state.value.viewMode == mode) return
-        _state.value = _state.value.copy(viewMode = mode)
+        _state.value = _state.value.copy(viewMode = mode, highlightedFsId = null)
         session.viewMode = mode.name
     }
 
     // ---------------- 搜索 ----------------
 
     fun setSearching(on: Boolean) {
-        _state.value = _state.value.copy(searching = on, keyword = if (on) _state.value.keyword else "")
+        _state.value = _state.value.copy(
+            searching = on,
+            keyword = if (on) _state.value.keyword else "",
+            highlightedFsId = null,
+        )
         if (!on) load(_state.value.path)
     }
 
@@ -233,9 +245,10 @@ class FilesViewModel : ViewModel() {
             when (val r = repo.search(key, _state.value.path)) {
                 is FileRepository.Result.Ok -> {
                     val s = _state.value
+                    val files = r.data.filterNot { it.isDirectory }
                     _state.value = s.copy(
-                        items = sortItems(r.data, s.sortBy, s.sortAsc),
-                        loading = false, empty = r.data.isEmpty(),
+                        items = sortItems(files, s.sortBy, s.sortAsc),
+                        loading = false, empty = files.isEmpty(),
                     )
                 }
                 is FileRepository.Result.Err -> _state.value = _state.value.copy(loading = false, error = r.message)
@@ -246,23 +259,27 @@ class FilesViewModel : ViewModel() {
     // ---------------- 多选 ----------------
 
     fun beginSelect(file: PanFile) {
-        _state.value = _state.value.copy(selectMode = true, selected = setOf(file.fsId))
+        _state.value = _state.value.copy(
+            selectMode = true,
+            selected = setOf(file.fsId),
+            highlightedFsId = null,
+        )
     }
 
     fun toggleSelect(file: PanFile) {
         val s = _state.value
         val next = if (file.fsId in s.selected) s.selected - file.fsId else s.selected + file.fsId
-        _state.value = s.copy(selected = next, selectMode = next.isNotEmpty())
+        _state.value = s.copy(selected = next, selectMode = next.isNotEmpty(), highlightedFsId = null)
     }
 
     fun selectAll() {
         val s = _state.value
         val selected = if (s.allSelected) emptySet() else s.items.map { it.fsId }.toSet()
-        _state.value = s.copy(selected = selected, selectMode = selected.isNotEmpty())
+        _state.value = s.copy(selected = selected, selectMode = selected.isNotEmpty(), highlightedFsId = null)
     }
 
     fun cancelSelect() {
-        _state.value = _state.value.copy(selectMode = false, selected = emptySet())
+        _state.value = _state.value.copy(selectMode = false, selected = emptySet(), highlightedFsId = null)
     }
 
     // ---------------- 操作 ----------------
