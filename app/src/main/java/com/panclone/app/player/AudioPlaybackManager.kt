@@ -115,10 +115,20 @@ object AudioPlaybackManager {
     fun playQueue(files: List<PanFile>, startIndex: Int) {
         if (files.isEmpty()) return
         initialize(App.instance)
+        val start = startIndex.coerceIn(files.indices)
+        val target = files[start]
+        val player = controller
+        if (player != null && player.mediaItemCount > 0) {
+            val currentId = player.currentMediaItem?.mediaId?.toLongOrNull()
+            if (currentId == target.fsId) {
+                // 点击当前曲目：切换播放/暂停，不重新起播
+                if (player.isPlaying) player.pause() else player.play()
+                return
+            }
+        }
         val thisRun = ++generation
         queueJob?.cancel()
         queueFiles = files
-        val start = startIndex.coerceIn(files.indices)
         _state.value = _state.value.copy(
             queue = files,
             index = start,

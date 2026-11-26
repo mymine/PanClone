@@ -289,7 +289,10 @@ fun AppRoot(
                     }
 
                     if (screen == Screen.AUDIO) {
-                        AudioPlayerHost(onDismiss = { screen = Screen.MAIN }) {
+                        AudioPlayerHost(
+                            onDismiss = { screen = Screen.MAIN },
+                            collapsedTopDp = navBarInset + 146.dp,
+                        ) {
                             AudioPlayerScreen(
                                 files = previewItems,
                                 initialIndex = previewIndex,
