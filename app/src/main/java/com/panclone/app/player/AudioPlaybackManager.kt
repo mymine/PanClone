@@ -74,6 +74,7 @@ object AudioPlaybackManager {
     private var musicPageIndex: Int = 0
     private var musicPageMode = false
     private var oneShotMode = false
+    private var resumeOnFocusGain = false
 
     fun initialize(context: Context) {
         if (initialized) return
@@ -96,12 +97,23 @@ object AudioPlaybackManager {
                         }
                     }
 
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        // 非用户主动暂停 = 被其他 App/系统打断，记录以便焦点恢复时继续
+                        if (!playWhenReady && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
+                            resumeOnFocusGain = true
+                        }
+                    }
+
                     override fun onMediaMetadataChanged(metadata: MediaMetadata) {
                         val id = mediaController.currentMediaItem?.mediaId?.toLongOrNull() ?: return
                         metadata.artworkData?.let { cacheArtwork(id, it) }
                     }
                 })
                 publish()
+                if (resumeOnFocusGain && player.mediaItemCount > 0) {
+                    player.play()
+                    resumeOnFocusGain = false
+                }
             }.onFailure {
                 _state.value = _state.value.copy(error = it.message ?: "连接后台播放器失败")
             }
@@ -196,6 +208,13 @@ object AudioPlaybackManager {
             // 临时播放结束，无音乐页队列，自动停止
             oneShotMode = false
             dismissAndStop()
+        }
+    }
+
+    fun onResumeFromFocus() {
+        if (resumeOnFocusGain) {
+            controller?.play()
+            resumeOnFocusGain = false
         }
     }
 

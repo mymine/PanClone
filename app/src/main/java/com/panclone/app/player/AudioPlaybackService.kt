@@ -26,6 +26,8 @@ class AudioPlaybackService : MediaSessionService() {
                         player.play()
                         resumeOnFocusGain = false
                     }
+                    // 也通知 Manager 层恢复
+                    AudioPlaybackManager.onResumeFromFocus()
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
@@ -35,8 +37,9 @@ class AudioPlaybackService : MediaSessionService() {
                     }
                 }
                 AudioManager.AUDIOFOCUS_LOSS -> {
+                    // 其他音乐 App 强制停止后可能是永久丢失，记录以便下次继续
+                    if (player.isPlaying) resumeOnFocusGain = true
                     player.pause()
-                    resumeOnFocusGain = false
                 }
             }
         }
@@ -67,7 +70,7 @@ class AudioPlaybackService : MediaSessionService() {
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
-                true,  // handleAudioFocus
+                false,  // 手动管理音频焦点，避免与 AudioFocusRequest 冲突
             )
         }
         session = MediaSession.Builder(this, player).build()

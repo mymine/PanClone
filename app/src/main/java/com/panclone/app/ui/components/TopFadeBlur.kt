@@ -34,29 +34,14 @@ fun TopFadeBlur(
     Box(
         modifier
             .clipToBounds()
-            .then(
-                if (light) {
-                    Modifier.drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { RectangleShape },
-                        effects = {
-                            vibrancy()
-                            blur(8.dp.toPx())
-                            lens(24.dp.toPx(), 24.dp.toPx())
-                        },
-                        onDrawSurface = { drawRect(container) },
-                    )
-                } else {
-                    Modifier.drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { RectangleShape },
-                        effects = { blur(20.dp.toPx()) },
-                        highlight = null,
-                        shadow = null,
-                        innerShadow = null,
-                        onDrawSurface = {},
-                    )
-                },
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { RectangleShape },
+                effects = { blur(20.dp.toPx()) },
+                highlight = null,
+                shadow = null,
+                innerShadow = null,
+                onDrawSurface = {},
             ),
     )
 }

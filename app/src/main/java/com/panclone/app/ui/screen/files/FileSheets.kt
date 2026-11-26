@@ -179,8 +179,10 @@ fun FileActionSheet(
                                 Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
-                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable(onClick = a.action)
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                    ) { a.action() }
                                     .padding(vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
@@ -213,10 +215,10 @@ fun FileActionSheet(
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.cardSecondary)
-                        .clip(RoundedCornerShape(16.dp))
-                     .clip(RoundedCornerShape(16.dp))
-                        .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onDismiss)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                        ) { onDismiss() }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
