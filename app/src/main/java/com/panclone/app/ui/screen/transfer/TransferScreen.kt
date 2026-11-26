@@ -135,13 +135,15 @@ private fun TransferList(tasks: List<TransferTask>) {
     }
 
     LazyColumn(Modifier.fillMaxSize()) {
-        if (done.isNotEmpty()) {
-            item { GroupHead("已完成", done.size, 0) }
-            items(done, key = { it.id }) { TaskCard(it) }
-        }
         if (active.isNotEmpty()) {
             item { GroupHead("进行中", active.size, active.count { it.state == TransferState.PAUSED }) }
             items(active, key = { it.id }) { TaskCard(it) }
+        }
+        if (done.isNotEmpty()) {
+            // 已完成组内：最后完成的在最上面
+            val doneSorted = done.sortedByDescending { it.doneAt }
+            item { GroupHead("已完成", doneSorted.size, 0) }
+            items(doneSorted, key = { it.id }) { TaskCard(it) }
         }
         item { Spacer(Modifier.height(130.dp)) }
     }

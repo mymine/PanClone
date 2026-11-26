@@ -10,7 +10,6 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.panclone.app.ui.theme.LocalAppColors
 
 /**
@@ -23,21 +22,18 @@ fun TopFadeBlur(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
-    val isDark = colors.isDark
     val container =
-        if (isDark) Color(0xFF121212).copy(alpha = 0.55f)
+        if (colors.isDark) Color(0xFF121212).copy(alpha = 0.55f)
         else Color(0xFFFAFAFA).copy(alpha = 0.55f)
 
+    // 纯模糊：无 vibrancy / lens / 高光 / 边缘效果
     Box(
         modifier
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { RoundedCornerShape(0.dp) },
                 effects = {
-                    vibrancy()
                     blur(8.dp.toPx())
-                    // 夜间模式 lens 边缘折射会在四周出现「白条」，深色主题下移除
-                    if (!isDark) lens(24.dp.toPx(), 24.dp.toPx())
                 },
                 onDrawSurface = { drawRect(container) },
             ),

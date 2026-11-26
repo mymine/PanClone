@@ -103,18 +103,19 @@ fun FileActionSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAppColors.current
-    data class Act(val label: String, val icon: ImageVector, val action: () -> Unit, val danger: Boolean = false)
+    // 操作图标：官方百度网盘 App 资源（bg_dn_ic_option_* / edit_icon_open）
+    data class Act(val label: String, val iconRes: Int, val action: () -> Unit)
 
     val actions = buildList {
-        add(Act(if (file.isDirectory) "打开" else "预览", Icons.Default.OpenInNew, onOpenPreview))
-        if (!file.isDirectory) add(Act("下载", Icons.Default.Download, onDownload))
-        add(Act("分享", Icons.Default.Share, onShare))
-        add(Act("详情", Icons.Default.Info, onDetail))
-        add(Act("重命名", Icons.Default.Edit, onRename))
-        add(Act("复制", Icons.Default.ContentCopy, onCopy))
-        add(Act("移动", Icons.Default.DriveFileMove, onMove))
-        add(Act("多选", Icons.Default.DoneAll, onSelect))
-        add(Act("删除", Icons.Default.Delete, onDelete, danger = true))
+        add(Act(if (file.isDirectory) "打开" else "预览", com.panclone.app.R.drawable.act_open, onOpenPreview))
+        if (!file.isDirectory) add(Act("下载", com.panclone.app.R.drawable.act_download, onDownload))
+        add(Act("分享", com.panclone.app.R.drawable.act_share, onShare))
+        add(Act("详情", com.panclone.app.R.drawable.act_detail, onDetail))
+        add(Act("重命名", com.panclone.app.R.drawable.act_rename, onRename))
+        add(Act("复制", com.panclone.app.R.drawable.act_copy, onCopy))
+        add(Act("移动", com.panclone.app.R.drawable.act_move, onMove))
+        add(Act("多选", com.panclone.app.R.drawable.act_multi, onSelect))
+        add(Act("删除", com.panclone.app.R.drawable.act_delete, onDelete))
     }
 
     PanSheet(onDismiss) {
@@ -183,14 +184,14 @@ fun FileActionSheet(
                                     Modifier
                                         .size(40.dp)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(if (a.danger) colors.danger.copy(alpha = 0.12f) else colors.cardSecondary),
+                                        .background(colors.cardSecondary),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        a.icon,
+                                        painter = painterResource(id = a.iconRes),
                                         contentDescription = a.label,
-                                        modifier = Modifier.size(20.dp),
-                                        tint = if (a.danger) colors.danger else colors.textPrimary,
+                                        modifier = Modifier.size(22.dp),
+                                        tint = Color.Unspecified,
                                     )
                                 }
                                 Spacer(Modifier.height(6.dp))

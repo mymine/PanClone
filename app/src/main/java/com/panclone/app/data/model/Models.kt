@@ -113,6 +113,8 @@ data class TransferTask(
     val size: Long = 0,
     val thumb: String = "",
     val done: Long = 0,
+    /** 完成时间（秒），已完成组内按此倒序 */
+    val doneAt: Long = 0,
     val state: TransferState = TransferState.PENDING,
     val error: String = "",
 ) {

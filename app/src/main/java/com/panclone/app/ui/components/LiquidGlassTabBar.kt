@@ -409,12 +409,7 @@ private fun RowScope.LiquidTabItem(
                             ),
                     )
                 }
-                // 选中：官方蓝色图标（保留原色不 tint）
-                selected && item.iconResSelected != null -> Icon(
-                    painter = androidx.compose.ui.res.painterResource(item.iconResSelected),
-                    contentDescription = item.label,
-                    modifier = mod,
-                )
+                // 官方 nor 图标（灰色单色）+ 主题 tint：选中蓝、未选中灰
                 item.iconRes != null -> Icon(
                     painter = androidx.compose.ui.res.painterResource(item.iconRes),
                     contentDescription = item.label,

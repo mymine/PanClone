@@ -131,7 +131,6 @@ fun AppRoot(
                         stateHolder.SaveableStateProvider(tab) {
                             when (tab) {
                                 0 -> FilesScreen(
-                                    pageBackdrop = pageBackdrop,
                                     onFabVisibility = { show -> fabShown = show },
                                     onOpenFile = { file ->
                                         val ext = file.name.substringAfterLast('.', "").lowercase()
@@ -156,6 +155,9 @@ fun AppRoot(
                             visible = !filesState.selectMode && fabShown,
                             enter = fadeIn() + scaleIn(initialScale = 0.85f),
                             exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 110.dp),
                         ) {
                             FloatingActionFab(
                                 backdrop = pageBackdrop,
@@ -164,9 +166,6 @@ fun AppRoot(
                                     uploadLauncher.launch(arrayOf("*/*"))
                                 },
                                 onCreateFolder = { filesVm.openCreate() },
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 16.dp, bottom = 110.dp),
                             )
                         }
                     }

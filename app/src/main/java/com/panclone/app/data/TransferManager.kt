@@ -115,7 +115,7 @@ class TransferManager(
                     TransferKind.UPLOAD -> upload(taskId, task)
                 }
                 if (task.kind == TransferKind.UPLOAD) _uploadsChanged.value += 1
-                update(taskId) { it.copy(state = TransferState.DONE) }
+                update(taskId) { it.copy(state = TransferState.DONE, doneAt = System.currentTimeMillis() / 1000) }
             } catch (e: Exception) {
                 update(taskId) {
                     if (it.state == TransferState.PAUSED) it else it.copy(state = TransferState.FAILED, error = e.message ?: "失败")

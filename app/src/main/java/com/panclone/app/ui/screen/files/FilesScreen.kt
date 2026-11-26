@@ -94,7 +94,6 @@ fun FilesScreen(
     onOpenFile: (PanFile) -> Unit,
     onLogout: () -> Unit,
     onFabVisibility: (Boolean) -> Unit = {},
-    pageBackdrop: com.kyant.backdrop.Backdrop? = null,
 ) {
     val vm: FilesViewModel = viewModel()
     val state by vm.state.collectAsState()
@@ -371,7 +370,6 @@ fun FilesScreen(
                     onShare = { vm.openShare(state.selectedFiles) },
                     onCopy = { vm.openDirPicker(true, state.selectedFiles) },
                     onMove = { vm.openDirPicker(false, state.selectedFiles) },
-                    backdrop = pageBackdrop,
                 )
             }
         }
@@ -679,7 +677,6 @@ private fun SelectToolbar(
     onShare: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
-    backdrop: com.kyant.backdrop.Backdrop? = null,
 ) {
     val colors = LocalAppColors.current
     Box(
@@ -689,15 +686,9 @@ private fun SelectToolbar(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp)),
     ) {
-        // 毛玻璃底：实时模糊背后滑过的列表内容（backdrop 未传时退化为实色）
-        if (backdrop != null) {
-            com.panclone.app.ui.components.TopFadeBlur(
-                backdrop = backdrop,
-                modifier = Modifier.matchParentSize(),
-            )
-        } else {
-            Box(Modifier.matchParentSize().background(colors.cardBackground))
-        }
+        // 毛玻璃底：采样 listBackdrop（列表捕获层；严禁采样 pageBackdrop——
+        // 本组件在 pageBackdrop 捕获范围内，会造成 RenderThread 自引用栈溢出闪退）
+        TopFadeBlur(backdrop = listBackdrop, modifier = Modifier.matchParentSize())
         Column(Modifier.padding(vertical = 8.dp)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp),
