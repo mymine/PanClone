@@ -2,12 +2,16 @@ package com.panclone.app.ui.screen.files
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +28,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -34,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import coil3.compose.AsyncImage
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,16 +77,16 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.panclone.app.data.model.PanFile
-import com.panclone.app.ui.ios.Ios26Action
-import com.panclone.app.ui.ios.Ios26ActionSheet
 import com.panclone.app.ui.ios.Ios26AlertDialog
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.ui.theme.Radius
+import com.panclone.app.util.formatSize
+import com.panclone.app.util.formatTime
 
 /**
  * 文件页（移植 PanNative 规格）
  *
- * 自上而下：搜索/排序行 → 路径(breadcrumb) → 平铺文件网格 → 底部悬浮工具栏
+ * 自上而下：搜索/排序行 → 路径(breadcrumb) → 列表或平铺网格 → 底部悬浮工具栏
  * 交互：点文件夹进入 / 点文件预览 / 更多或长按直接进入百度网盘同款多选
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -98,13 +109,22 @@ fun FilesScreen(
     var showSort by remember { mutableStateOf(false) }
     var keyword by remember { mutableStateOf("") }
 
-    // FAB 滚动显隐：上滑（看新内容）显示、下滑隐藏、静止保持当前状态
+    // 两种展示方式各自保存滚动位置，并共用同一 backdrop 捕获层。
+    val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     var lastScrollPos by remember { mutableStateOf(0L) }
-    LaunchedEffect(gridState) {
-        snapshotFlow {
-            gridState.firstVisibleItemIndex * 1_000_000L + gridState.firstVisibleItemScrollOffset
-        }.collect { pos ->
+    LaunchedEffect(state.viewMode) {
+        lastScrollPos = 0L
+        val flow = if (state.viewMode == ViewMode.LIST) {
+            snapshotFlow {
+                listState.firstVisibleItemIndex * 1_000_000L + listState.firstVisibleItemScrollOffset
+            }
+        } else {
+            snapshotFlow {
+                gridState.firstVisibleItemIndex * 1_000_000L + gridState.firstVisibleItemScrollOffset
+            }
+        }
+        flow.collect { pos ->
             if (lastScrollPos > 0) {
                 if (pos > lastScrollPos + 40) onFabVisibility(true)
                 else if (pos < lastScrollPos - 40) onFabVisibility(false)
@@ -114,11 +134,21 @@ fun FilesScreen(
     }
 
     fun rememberScrollPosition() {
-        vm.rememberScroll(
-            state.path,
-            gridState.firstVisibleItemIndex,
-            gridState.firstVisibleItemScrollOffset,
-        )
+        if (state.viewMode == ViewMode.LIST) {
+            vm.rememberScroll(
+                state.path,
+                state.viewMode,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+            )
+        } else {
+            vm.rememberScroll(
+                state.path,
+                state.viewMode,
+                gridState.firstVisibleItemIndex,
+                gridState.firstVisibleItemScrollOffset,
+            )
+        }
     }
 
     fun openItem(file: PanFile) {
@@ -126,17 +156,25 @@ fun FilesScreen(
         if (file.isDirectory) vm.enter(file) else onOpenFile(file, state.items)
     }
 
-    LaunchedEffect(state.path, state.loading, state.highlightedFsId) {
+    LaunchedEffect(state.path, state.viewMode, state.loading, state.highlightedFsId) {
         if (!state.loading && !state.searching && state.items.isNotEmpty()) {
             val targetIndex = state.highlightedFsId?.let { id ->
                 state.items.indexOfFirst { it.fsId == id }.takeIf { it >= 0 }
             }
             if (targetIndex != null) {
                 lastScrollPos = 0L
-                gridState.requestScrollToItem(targetIndex + 1)
+                if (state.viewMode == ViewMode.LIST) {
+                    listState.requestScrollToItem(targetIndex + 1)
+                } else {
+                    gridState.requestScrollToItem(targetIndex + 1)
+                }
             } else {
-                val saved = vm.scrollPosition(state.path)
-                gridState.scrollToItem(saved.index.coerceAtMost(state.items.size), saved.offset)
+                val saved = vm.scrollPosition(state.path, state.viewMode)
+                if (state.viewMode == ViewMode.LIST) {
+                    listState.scrollToItem(saved.index.coerceAtMost(state.items.size), saved.offset)
+                } else {
+                    gridState.scrollToItem(saved.index.coerceAtMost(state.items.size), saved.offset)
+                }
             }
         }
     }
@@ -158,8 +196,9 @@ fun FilesScreen(
     }
 
     // 返回（PanNative 逻辑）：键盘开着→系统收起；多选→取消；搜索→退出；子目录→上级
-    BackHandler(enabled = state.selectMode || state.path != "/" || state.searching) {
+    BackHandler(enabled = showSort || state.selectMode || state.path != "/" || state.searching) {
         when {
+            showSort -> showSort = false
             state.selectMode -> vm.cancelSelect()
             state.searching -> { keyword = ""; focusManager.clearFocus(); vm.setSearching(false) }
             state.path != "/" -> { rememberScrollPosition(); vm.goUp() }
@@ -194,6 +233,31 @@ fun FilesScreen(
                         onUpload = onUpload,
                         onRefresh = { vm.refresh() },
                     )
+                }
+                state.viewMode == ViewMode.LIST -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                ) {
+                    item { Spacer(Modifier.height(120.dp)) }
+                    itemsIndexed(state.items, key = { _, file -> file.fsId }) { index, file ->
+                        FileRow(
+                            file = file,
+                            selected = file.fsId in state.selected,
+                            selecting = state.selectMode,
+                            highlighted = file.fsId == state.highlightedFsId,
+                            isFirst = index == 0,
+                            isLast = index == state.items.lastIndex,
+                            onClick = {
+                                if (state.selectMode) vm.toggleSelect(file)
+                                else openItem(file)
+                            },
+                            onLongClick = {
+                                if (!state.selectMode) vm.beginSelect(file)
+                            },
+                            onMore = { vm.beginSelect(file) },
+                        )
+                    }
+                    item { Spacer(Modifier.height(160.dp)) }
                 }
                 else -> LazyVerticalGrid(
                     state = gridState,
@@ -265,10 +329,14 @@ fun FilesScreen(
                         androidx.compose.foundation.text.BasicTextField(
                             value = keyword,
                             onValueChange = { keyword = it; vm.search(it) },
-                            modifier = Modifier.weight(1f).padding(vertical = 11.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .wrapContentHeight(Alignment.CenterVertically),
                             singleLine = true,
                             textStyle = androidx.compose.ui.text.TextStyle(
                                 fontSize = 14.sp,
+                                lineHeight = 20.sp,
                                 color = colors.textPrimary,
                             ),
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
@@ -279,9 +347,17 @@ fun FilesScreen(
                                 onSearch = { focusManager.clearFocus() },
                             ),
                             decorationBox = { inner ->
-                                Box {
+                                Box(
+                                    Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
                                     if (keyword.isEmpty()) {
-                                        Text("搜索", fontSize = 14.sp, color = colors.textTertiary)
+                                        Text(
+                                            "搜索",
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp,
+                                            color = colors.textTertiary,
+                                        )
                                     }
                                     inner()
                                 }
@@ -300,14 +376,14 @@ fun FilesScreen(
                     Box(
                         Modifier
                             .size(40.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(colors.cardBackground)
                             .clickable { showSort = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Outlined.Sort, "排序", tint = colors.textSecondary,
-                            modifier = Modifier.size(20.dp),
+                            Icons.Outlined.Sort,
+                            contentDescription = "排序与展示方式",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
@@ -369,6 +445,22 @@ fun FilesScreen(
                 )
             }
         }
+
+        if (showSort) {
+            SortPopup(
+                backdrop = backdrop,
+                sortBy = state.sortBy,
+                ascending = state.sortAsc,
+                viewMode = state.viewMode,
+                onSort = vm::setSort,
+                onDirection = vm::setSortAscending,
+                onViewMode = { mode ->
+                    rememberScrollPosition()
+                    vm.setViewMode(mode)
+                },
+                onDismiss = { showSort = false },
+            )
+        }
     } // 外层 Box 结束
 
     // ===== 弹窗 =====
@@ -414,18 +506,6 @@ fun FilesScreen(
         )
     }
 
-    if (showSort) {
-        Ios26ActionSheet(
-            title = "排序方式",
-            actions = SortField.entries.map { f ->
-                Ios26Action(f.label + if (state.sortBy == f) (if (state.sortAsc) " ↑" else " ↓") else "") {
-                    vm.setSort(f); showSort = false
-                }
-            },
-            onDismiss = { showSort = false },
-        )
-    }
-
     val shareState by vm.share.collectAsState()
     if (shareState.files.isNotEmpty()) {
         ShareDialog(
@@ -453,7 +533,270 @@ fun FilesScreen(
 }
 
 
-// ==================== 平铺单元 ====================
+// ==================== 123 网盘式排序面板 ====================
+
+@Composable
+private fun SortPopup(
+    backdrop: Backdrop,
+    sortBy: SortField,
+    ascending: Boolean,
+    viewMode: ViewMode,
+    onSort: (SortField) -> Unit,
+    onDirection: (Boolean) -> Unit,
+    onViewMode: (ViewMode) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val cardShape = RoundedCornerShape(16.dp)
+
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.35f))
+                .clickable(interactionSource = interaction, indication = null, onClick = onDismiss),
+        )
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(top = 56.dp, end = 12.dp)
+                .width(178.dp)
+                .clip(cardShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+        ) {
+            com.panclone.app.ui.components.TopFadeBlur(
+                backdrop = backdrop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        if (colors.isDark) Color(0xFF171B22).copy(alpha = 0.62f)
+                        else Color.White.copy(alpha = 0.58f),
+                    )
+                    .then(
+                        if (colors.isDark) Modifier
+                        else Modifier.border(1.dp, Color(0x1A0F172A), cardShape),
+                    ),
+            )
+            Column(Modifier.padding(12.dp)) {
+                SortSectionTitle("排序方式")
+                listOf(SortField.NAME, SortField.SIZE, SortField.TIME, SortField.TYPE).forEach { field ->
+                    SortFieldRow(
+                        label = field.label,
+                        selected = sortBy == field,
+                        onClick = { onSort(field) },
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SortSegment(
+                        text = "升序 ↑",
+                        selected = ascending,
+                        onClick = { onDirection(true) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SortSegment(
+                        text = "降序 ↓",
+                        selected = !ascending,
+                        onClick = { onDirection(false) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                SortSectionTitle("展示方式", topPadding = 12.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SortSegment(
+                        text = "列表",
+                        selected = viewMode == ViewMode.LIST,
+                        onClick = { onViewMode(ViewMode.LIST) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SortSegment(
+                        text = "平铺",
+                        selected = viewMode == ViewMode.GRID,
+                        onClick = { onViewMode(ViewMode.GRID) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SortSectionTitle(text: String, topPadding: androidx.compose.ui.unit.Dp = 2.dp) {
+    val colors = LocalAppColors.current
+    Text(
+        text,
+        color = colors.textSecondary,
+        fontSize = 12.sp,
+        modifier = Modifier.padding(start = 4.dp, top = topPadding, end = 4.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun SortFieldRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    val colors = LocalAppColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = if (selected) colors.accent else colors.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) Text("✓", color = colors.accent, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun SortSegment(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalAppColors.current
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier
+            .height(32.dp)
+            .clip(shape)
+            .background(if (selected) colors.accent else Color.Transparent)
+            .then(
+                if (selected) Modifier
+                else Modifier.border(1.dp, colors.separator.copy(alpha = 0.45f), shape),
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = if (selected) Color.White else colors.textSecondary,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}
+
+// ==================== 列表 / 平铺单元 ====================
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileRow(
+    file: PanFile,
+    selected: Boolean,
+    selecting: Boolean,
+    highlighted: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
+        label = "rowPress",
+    )
+    val shape = RoundedCornerShape(
+        topStart = if (isFirst) Radius.card else 0.dp,
+        topEnd = if (isFirst) Radius.card else 0.dp,
+        bottomStart = if (isLast) Radius.card else 0.dp,
+        bottomEnd = if (isLast) Radius.card else 0.dp,
+    )
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(60.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(
+                when {
+                    selected -> colors.accent.copy(alpha = 0.12f)
+                    pressed -> colors.press
+                    else -> Color.Transparent
+                },
+            )
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val thumb = thumbUrlOf(file)
+        if (isImageFile(file) && thumb != null) {
+            AsyncImage(
+                model = thumb,
+                contentDescription = null,
+                modifier = Modifier.size(30.dp).clip(RoundedCornerShape(7.dp)),
+            )
+        } else {
+            Icon(
+                painter = painterResource(iconResFor(file)),
+                contentDescription = null,
+                modifier = Modifier.size(30.dp),
+                tint = Color.Unspecified,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                file.name,
+                fontSize = 16.sp,
+                color = if (highlighted) colors.danger else colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (file.isDirectory) formatTime(file.mtime)
+                else "${formatSize(file.size)} · ${formatTime(file.mtime)}",
+                fontSize = 12.sp,
+                color = colors.textSecondary,
+                maxLines = 1,
+            )
+        }
+        if (selecting) {
+            CheckCircle(selected)
+        } else {
+            Box(
+                Modifier.size(30.dp).clickable(onClick = onMore),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.MoreVert,
+                    contentDescription = "更多",
+                    tint = colors.textTertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

@@ -12,10 +12,12 @@ import kotlinx.coroutines.launch
 
 enum class SortField(val label: String) {
     NAME("名称"),
-    TIME("时间"),
+    TIME("修改时间"),
     SIZE("大小"),
     TYPE("类型"),
 }
+
+enum class ViewMode { LIST, GRID }
 
 /** 目录栈的一层 */
 data class Crumb(val path: String, val name: String)
@@ -30,9 +32,10 @@ data class FilesUiState(
     val refreshing: Boolean = false,
     val error: String = "",
     val empty: Boolean = false,
-    // 排序
+    // 排序 / 展示
     val sortBy: SortField = SortField.NAME,
     val sortAsc: Boolean = true,
+    val viewMode: ViewMode = ViewMode.GRID,
     // 搜索
     val searching: Boolean = false,
     val keyword: String = "",
@@ -69,19 +72,20 @@ class FilesViewModel : ViewModel() {
         FilesUiState(
             sortBy = FileRepository.parseSort(session.sortPref),
             sortAsc = session.sortAsc,
+            viewMode = runCatching { ViewMode.valueOf(session.viewMode) }.getOrDefault(ViewMode.GRID),
         )
     )
     val state: StateFlow<FilesUiState> = _state.asStateFlow()
-    private val scrollPositions = mutableMapOf<String, ScrollPosition>()
+    private val scrollPositions = mutableMapOf<Pair<String, ViewMode>, ScrollPosition>()
 
     init { load("/") }
 
-    fun rememberScroll(path: String, index: Int, offset: Int) {
-        scrollPositions[path] = ScrollPosition(index.coerceAtLeast(0), offset.coerceAtLeast(0))
+    fun rememberScroll(path: String, mode: ViewMode, index: Int, offset: Int) {
+        scrollPositions[path to mode] = ScrollPosition(index.coerceAtLeast(0), offset.coerceAtLeast(0))
     }
 
-    fun scrollPosition(path: String): ScrollPosition =
-        scrollPositions[path] ?: ScrollPosition(0, 0)
+    fun scrollPosition(path: String, mode: ViewMode): ScrollPosition =
+        scrollPositions[path to mode] ?: ScrollPosition(0, 0)
 
     // ---------------- 加载 ----------------
 
@@ -147,20 +151,30 @@ class FilesViewModel : ViewModel() {
         load(parent, highlightFsId = file.fsId)
     }
 
-    // ---------------- 排序 ----------------
+    // ---------------- 排序 / 展示 ----------------
 
     fun setSort(field: SortField) {
         val s = _state.value
-        val asc = if (s.sortBy == field) !s.sortAsc else true
-        _state.value = s.copy(sortBy = field, sortAsc = asc)
+        _state.value = s.copy(
+            sortBy = field,
+            items = sortItems(s.items, field, s.sortAsc),
+        )
         session.sortPref = field.name
-        session.sortAsc = asc
-        if (s.searching) {
-            _state.value = _state.value.copy(items = sortItems(s.items, field, asc))
-        } else {
-            // 保持目录在前，本地重排即可，不必重拉
-            _state.value = _state.value.copy(items = sortItems(s.items, field, asc))
-        }
+    }
+
+    fun setSortAscending(ascending: Boolean) {
+        val s = _state.value
+        _state.value = s.copy(
+            sortAsc = ascending,
+            items = sortItems(s.items, s.sortBy, ascending),
+        )
+        session.sortAsc = ascending
+    }
+
+    fun setViewMode(mode: ViewMode) {
+        if (_state.value.viewMode == mode) return
+        _state.value = _state.value.copy(viewMode = mode)
+        session.viewMode = mode.name
     }
 
     // ---------------- 搜索 ----------------

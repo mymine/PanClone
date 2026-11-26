@@ -267,24 +267,62 @@ private fun TaskIcon(task: TransferTask) {
     )
 }
 
-/** 已完成的下载：调用系统方式打开 */
+/** 已完成的下载：APK 先确认安装来源权限，其它文件交给系统打开。 */
 private fun openDownloaded(ctx: android.content.Context, path: String) {
     runCatching {
-        val f = java.io.File(path)
-        if (!f.exists()) {
+        val file = java.io.File(path)
+        if (!file.exists()) {
             Toast.makeText(ctx, "文件不存在", Toast.LENGTH_SHORT).show()
             return
         }
-        val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "com.panclone.app.fileprovider", f)
-        val mime = android.webkit.MimeTypeMap.getSingleton()
-            .getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
-        ctx.startActivity(
-            android.content.Intent(android.content.Intent.ACTION_VIEW)
-                .setDataAndType(uri, mime)
-                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val isApk = file.extension.equals("apk", ignoreCase = true)
+        if (isApk && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
+            !ctx.packageManager.canRequestPackageInstalls()
+        ) {
+            ctx.startActivity(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${ctx.packageName}"),
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            Toast.makeText(ctx, "请允许此应用安装未知来源应用，然后重新点击打开", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            ctx,
+            "${ctx.packageName}.fileprovider",
+            file,
         )
+        val mime = if (isApk) {
+            "application/vnd.android.package-archive"
+        } else {
+            android.webkit.MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+        }
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(uri, mime)
+            .setClipData(android.content.ClipData.newRawUri(file.name, uri))
+            .addFlags(
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK,
+            )
+
+        val handlers = ctx.packageManager.queryIntentActivities(
+            intent,
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+        )
+        if (handlers.isEmpty()) error("没有可处理该文件的系统应用")
+        handlers.forEach { info ->
+            ctx.grantUriPermission(
+                info.activityInfo.packageName,
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+        }
+        ctx.startActivity(intent)
     }.onFailure {
-        Toast.makeText(ctx, "没有可以打开此文件的应用", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, "打开失败：${it.message ?: "没有可用应用"}", Toast.LENGTH_LONG).show()
     }
 }
 

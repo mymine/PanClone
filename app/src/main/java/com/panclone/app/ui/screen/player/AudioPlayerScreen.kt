@@ -1,5 +1,6 @@
 package com.panclone.app.ui.screen.player
 
+import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,10 +68,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import coil3.compose.AsyncImage
 import com.panclone.app.App
 import com.panclone.app.data.model.PanFile
+import com.panclone.app.data.net.PanApi
 import com.panclone.app.data.repo.FileRepository
 import com.panclone.app.ui.screen.files.thumbUrlOf
 import com.panclone.app.util.formatDuration
 import com.panclone.app.util.formatSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Media3 音频预览：支持上一曲、下一曲和可收起的目录播放列表。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,9 +107,31 @@ fun AudioPlayerScreen(
     var dragging by remember { mutableStateOf(false) }
     var endedIndex by remember { mutableIntStateOf(-1) }
     var showQueue by remember { mutableStateOf(false) }
+    val artwork = remember { mutableStateMapOf<Long, ByteArray>() }
+    val artworkAttempted = remember { mutableSetOf<Long>() }
+    val artworkLoading = remember { mutableSetOf<Long>() }
 
     fun move(delta: Int) {
         index = (index + delta + files.size) % files.size
+    }
+
+    suspend fun ensureArtwork(item: PanFile, knownUrl: String? = null) {
+        val id = item.fsId
+        if (id in artwork || id in artworkAttempted || !artworkLoading.add(id)) return
+        var completed = false
+        try {
+            val url = knownUrl ?: when (val result = repo.dlink(item.path)) {
+                is FileRepository.Result.Ok -> result.data
+                is FileRepository.Result.Err -> ""
+            }
+            if (url.isNotBlank()) {
+                readEmbeddedArtwork(url)?.let { artwork[id] = it }
+            }
+            completed = true
+        } finally {
+            artworkLoading.remove(id)
+            if (completed) artworkAttempted.add(id)
+        }
     }
 
     LaunchedEffect(file.fsId) {
@@ -127,6 +154,7 @@ fun AudioPlayerScreen(
                 player.prepare()
                 player.play()
                 loading = false
+                ensureArtwork(file, result.data)
             }
             is FileRepository.Result.Err -> {
                 loading = false
@@ -150,7 +178,20 @@ fun AudioPlayerScreen(
     }
 
     DisposableEffect(player) {
-        onDispose { player.release() }
+        val listener = object : Player.Listener {
+            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                val id = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+                mediaMetadata.artworkData?.let {
+                    artwork[id] = it
+                    artworkAttempted.add(id)
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
     }
 
     Box(
@@ -218,10 +259,10 @@ fun AudioPlayerScreen(
                     .background(Color.White.copy(alpha = 0.1f)),
                 contentAlignment = Alignment.Center,
             ) {
-                val thumb = thumbUrlOf(file)
-                if (thumb != null) {
+                val cover = artwork[file.fsId] ?: thumbUrlOf(file)
+                if (cover != null) {
                     AsyncImage(
-                        model = thumb,
+                        model = cover,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -368,6 +409,7 @@ fun AudioPlayerScreen(
             ) {
                 itemsIndexed(files, key = { _, item -> item.fsId }) { queueIndex, item ->
                     val selected = queueIndex == index
+                    LaunchedEffect(item.fsId) { ensureArtwork(item) }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -383,7 +425,7 @@ fun AudioPlayerScreen(
                             .padding(horizontal = 10.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val thumb = thumbUrlOf(item)
+                        val cover = artwork[item.fsId] ?: thumbUrlOf(item)
                         Box(
                             Modifier
                                 .size(50.dp)
@@ -395,9 +437,9 @@ fun AudioPlayerScreen(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (thumb != null) {
+                            if (cover != null) {
                                 AsyncImage(
-                                    model = thumb,
+                                    model = cover,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
@@ -449,5 +491,23 @@ fun AudioPlayerScreen(
                 }
             }
         }
+    }
+}
+
+private suspend fun readEmbeddedArtwork(url: String): ByteArray? = withContext(Dispatchers.IO) {
+    val retriever = MediaMetadataRetriever()
+    try {
+        retriever.setDataSource(
+            url,
+            mapOf(
+                "User-Agent" to PanApi.UA,
+                "Cookie" to App.instance.session.cookie,
+            ),
+        )
+        retriever.embeddedPicture
+    } catch (_: Throwable) {
+        null
+    } finally {
+        runCatching { retriever.release() }
     }
 }
