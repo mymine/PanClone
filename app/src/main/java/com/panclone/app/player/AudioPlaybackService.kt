@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.media.AudioFocusRequest
-import android.media.AudioAttributes
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
@@ -64,7 +63,7 @@ class AudioPlaybackService : MediaSessionService() {
             repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
             // 音频焦点：被别的软件打断时自动暂停，焦点恢复后自动继续
             setAudioAttributes(
-                AudioAttributes.Builder()
+                android.media.AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
@@ -79,8 +78,8 @@ class AudioPlaybackService : MediaSessionService() {
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build())
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener(focusListener)
