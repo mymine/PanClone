@@ -18,11 +18,10 @@ class AudioPlaybackService : MediaSessionService() {
             setWakeMode(C.WAKE_MODE_NETWORK)
         }
         session = MediaSession.Builder(this, player).build()
-        setMediaNotificationProvider(
-            DefaultMediaNotificationProvider.Builder(this)
-                .setSmallIcon(R.drawable.ic_notification)
-                .build(),
-        )
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this).build().apply {
+            setSmallIcon(R.drawable.ic_notification)
+        }
+        setMediaNotificationProvider(notificationProvider)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

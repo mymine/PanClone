@@ -977,6 +977,7 @@ private fun SelectToolbar(
     onLocate: (() -> Unit)?,
     backdrop: Backdrop,
 ) {
+    val colors = LocalAppColors.current
     val single = count == 1
     var renameText by remember(renameFile?.fsId) { mutableStateOf(renameFile?.name.orEmpty()) }
     val renameFocus = remember(renameFile?.fsId) { FocusRequester() }
