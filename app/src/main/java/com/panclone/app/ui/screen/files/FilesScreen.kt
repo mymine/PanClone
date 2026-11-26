@@ -92,6 +92,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.ui.ios.Ios26AlertDialog
 import com.panclone.app.ui.theme.LocalAppColors
+import com.panclone.app.ui.theme.LocalPageBackdrop
 import com.panclone.app.ui.theme.Radius
 import com.panclone.app.util.formatSize
 import com.panclone.app.util.formatTime
@@ -138,16 +139,14 @@ fun FilesScreen(
             }
         }
         flow.collect { pos ->
-            if (lastScrollPos > 0) {
-                val delta = pos - lastScrollPos
+            val delta = pos - lastScrollPos
+            if (lastScrollPos == 0L) {
+                // 首次只记录位置，不触发显隐
+            } else if (kotlin.math.abs(delta) > 40) {
                 if (state.path == "/") {
-                    // 根目录：沿用原逻辑（上滑隐藏、下滑显示）
-                    if (delta > 40) onFabVisibility(false)
-                    else if (delta < -40) onFabVisibility(true)
+                    onFabVisibility(delta < 0)
                 } else {
-                    // 子目录：上滑显示、下滑隐藏
-                    if (delta > 40) onFabVisibility(true)
-                    else if (delta < -40) onFabVisibility(false)
+                    onFabVisibility(delta > 0)
                 }
             }
             lastScrollPos = pos
@@ -519,10 +518,12 @@ fun FilesScreen(
     // 新建文件夹弹窗已移到 AppRoot 内嵌真模糊玻璃浮层。
 
     if (deleteTargets.isNotEmpty()) {
-        Ios26AlertDialog(
+        com.panclone.app.ui.components.GlassConfirmDialog(
+            backdrop = LocalPageBackdrop.current,
             title = "删除 ${deleteTargets.size} 个项目？",
             message = "此操作不可撤销。",
-            confirmText = "删除", destructive = true,
+            confirmText = "删除",
+            destructive = true,
             onConfirm = { vm.delete(deleteTargets); deleteTargets = emptyList() },
             onDismiss = { deleteTargets = emptyList() },
         )

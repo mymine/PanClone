@@ -1,5 +1,6 @@
 package com.panclone.app.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -72,6 +73,7 @@ private fun GlassSheetFrame(
         label = "glassSheetScale",
     )
     LaunchedEffect(Unit) { visible = true }
+    BackHandler { onDismiss() }
 
     val (container, _) = sheetColors()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -212,6 +214,54 @@ fun GlassCreateFolderSheet(
                         },
                     contentAlignment = Alignment.Center,
                 ) { Text("创建", color = contentColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+fun GlassConfirmDialog(
+    backdrop: Backdrop,
+    title: String,
+    message: String? = null,
+    confirmText: String = "确定",
+    destructive: Boolean = false,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val (_, contentColor) = sheetColors()
+    GlassSheetFrame(backdrop = backdrop, onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(22.dp)) {
+            Text(title, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = contentColor)
+            if (message != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(message, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                    fontSize = 13.sp, color = contentColor.copy(alpha = 0.75f))
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) { Text("取消", color = contentColor.copy(alpha = 0.75f), fontSize = 15.sp) }
+                Spacer(Modifier.width(12.dp))
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(Capsule())
+                        .clickable(onClick = onConfirm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(confirmText,
+                        color = if (destructive) Color(0xFFFF453A) else contentColor,
+                        fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                }
             }
         }
     }

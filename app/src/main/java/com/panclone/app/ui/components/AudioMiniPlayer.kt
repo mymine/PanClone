@@ -96,7 +96,7 @@ fun AudioMiniPlayer(
                 translationX = offsetX
                 translationY = -18f * p
                 scaleX = sc; scaleY = sc
-                alpha = ((1f - abs(offsetX) / 420f) * (1f - p)).coerceIn(0f, 1f)
+                alpha = (1f - abs(offsetX) / 420f).coerceIn(0.2f, 1f)
             }
             .drawBackdrop(
                 backdrop = backdrop,
@@ -125,6 +125,7 @@ fun AudioMiniPlayer(
                 scope.launch {
                     launching.animateTo(1f, tween(220))
                     onOpen()
+                    launching.snapTo(0f)
                 }
             },
     ) {
