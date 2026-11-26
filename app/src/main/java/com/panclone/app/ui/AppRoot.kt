@@ -39,9 +39,6 @@ import com.panclone.app.data.UploadCoordinator
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
 import com.panclone.app.ui.components.AudioMiniPlayer
-import com.panclone.app.ui.components.PlayerShell
-import com.panclone.app.ui.components.AudioPlayerTransition
-import com.panclone.app.ui.components.rememberAudioPlayerTransition
 import com.panclone.app.ui.components.FloatingActionFab
 import com.panclone.app.ui.components.IosIcons
 import com.panclone.app.ui.components.LiquidGlassTabBar
@@ -56,7 +53,6 @@ import com.panclone.app.ui.screen.local.LocalFilePickerScreen
 import com.panclone.app.ui.screen.local.LocalPickerMode
 import com.panclone.app.ui.screen.login.LoginScreen
 import com.panclone.app.ui.screen.music.MusicScreen
-import com.panclone.app.ui.screen.player.AudioPlayerScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
 import com.panclone.app.ui.screen.preview.PreviewScreen
 import com.panclone.app.ui.screen.settings.SettingsScreen
@@ -118,13 +114,9 @@ fun AppRoot(
     val playback by AudioPlaybackManager.state.collectAsState()
     val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
     val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
-    val audioTransition = rememberAudioPlayerTransition()
 
     BackHandler(enabled = screen == Screen.PREVIEW) {
         screen = Screen.MAIN
-    }
-    BackHandler(enabled = screen == Screen.MAIN && audioTransition.progress > 0.01f) {
-        audioTransition.animateTo(false)
     }
 
     when (screen) {
@@ -218,7 +210,6 @@ fun AppRoot(
                                             }
                                             previewIndex = previewItems.indexOfFirst { it.fsId == file.fsId }.coerceAtLeast(0)
                                             AudioPlaybackManager.playQueue(previewItems, previewIndex)
-                                            audioTransition.animateTo(true)
                                         }
                                     }
                                 },
@@ -233,7 +224,6 @@ fun AppRoot(
                                         previewItems = queue
                                         previewIndex = index.coerceIn(queue.indices)
                                         AudioPlaybackManager.playQueue(previewItems, previewIndex)
-                                        audioTransition.animateTo(true)
                                     },
                                 )
                             }
@@ -264,40 +254,21 @@ fun AppRoot(
                     if (miniVisible) {
                         val currentFile = playback.queue.firstOrNull { it.fsId == playback.mediaId }
                         val art: Any? = playbackArtwork[playback.mediaId] ?: currentFile?.let(::thumbUrlOf)
-                        PlayerShell(
-                            transition = audioTransition,
-                            miniPlayerHeight = 64.dp,
-                            bottomInset = navBarInset + 82.dp,
-                            onDismiss = {
-                                AudioPlaybackManager.dismissAndStop()
-                            },
-                            onExpandRequest = {
-                                previewItems = playback.queue
-                                previewIndex = playback.index.coerceIn(playback.queue.indices)
-                                audioTransition.animateTo(true)
-                            },
-                            miniContent = {
-                                AudioMiniPlayer(
-                                    title = currentFile?.name ?: playback.title,
-                                    artwork = art,
-                                    progress = if (playback.durationMs > 0) {
-                                        playback.positionMs.toFloat() / playback.durationMs
-                                    } else 0f,
-                                    isPlaying = playback.isPlaying,
-                                    backdrop = pageBackdrop,
-                                    onOpen = {},
-                                    onDismissed = {},
-                                    onExpand = {},
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            },
-                            playerContent = {
-                                AudioPlayerScreen(
-                                    files = playback.queue,
-                                    initialIndex = playback.index.coerceIn(playback.queue.indices),
-                                    onBack = { audioTransition.animateTo(false) },
-                                )
-                            },
+                        AudioMiniPlayer(
+                            title = currentFile?.name ?: playback.title,
+                            artwork = art,
+                            progress = if (playback.durationMs > 0) {
+                                playback.positionMs.toFloat() / playback.durationMs
+                            } else 0f,
+                            isPlaying = playback.isPlaying,
+                            backdrop = pageBackdrop,
+                            onOpen = {},
+                            onDismissed = {},
+                            onExpand = {},
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth(0.92f)
+                                .padding(bottom = navBarInset + 82.dp),
                         )
                     }
 

@@ -5,6 +5,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +55,7 @@ import com.panclone.app.ui.screen.player.NowPlayingAlbumArtShape
 import com.panclone.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * 底栏上方的迷你播放器。
@@ -77,12 +81,14 @@ fun AudioMiniPlayer(
     val container = if (light) Color(0xFFFAFAFA).copy(alpha = 0.55f)
     else Color(0xFF121212).copy(alpha = 0.55f)
     val scope = rememberCoroutineScope()
+    var offsetX by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier
             .height(64.dp)
             .graphicsLayer {
-                alpha = 1f
+                translationX = offsetX
+                alpha = (1f - abs(offsetX) / 420f).coerceIn(0.2f, 1f)
             }
             .drawBackdrop(
                 backdrop = backdrop,

@@ -173,28 +173,6 @@ object AudioPlaybackManager {
         controller?.seekTo(positionMs.coerceAtLeast(0L))
     }
 
-    private var sleepJob: Job? = null
-    private val _sleepAt = MutableStateFlow(0L)
-    /** 定时关闭：0 表示未开启；到点暂停播放，迷你条保留。 */
-    val sleepAt: StateFlow<Long> = _sleepAt.asStateFlow()
-
-    fun setSleepTimer(minutes: Int) {
-        sleepJob?.cancel()
-        if (minutes <= 0) {
-            _sleepAt.value = 0L
-            return
-        }
-        val until = System.currentTimeMillis() + minutes * 60_000L
-        _sleepAt.value = until
-        sleepJob = scope.launch {
-            while (isActive && System.currentTimeMillis() < until) {
-                delay(1_000L)
-            }
-            _sleepAt.value = 0L
-            controller?.pause()
-        }
-    }
-
     /** 视频开始播放时调用：停掉音频、清空队列，迷你播放器立即消失。 */
     fun stopForVideo() {
         generation++
