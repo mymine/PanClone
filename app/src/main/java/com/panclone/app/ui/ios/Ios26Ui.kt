@@ -68,6 +68,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -102,6 +107,7 @@ fun ios26Hairline(): Color =
 fun Ios26Dialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: Backdrop? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -199,13 +205,28 @@ fun Ios26Dialog(
                         scaleY = scale
                     }
                     .clip(Ios26DialogShape)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                ios26CardColor(),
-                                ios26CardColor().copy(alpha = ios26CardColor().alpha * 0.92f),
+                    .then(
+                        if (backdrop != null) {
+                            Modifier.drawBackdrop(
+                                backdrop = backdrop,
+                                shape = { Ios26DialogShape },
+                                effects = {
+                                    vibrancy()
+                                    blur(8.dp.toPx())
+                                    lens(24.dp.toPx(), 24.dp.toPx())
+                                },
+                                onDrawSurface = { drawRect(ios26CardColor()) },
                             )
-                        )
+                        } else {
+                            Modifier.background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        ios26CardColor(),
+                                        ios26CardColor().copy(alpha = ios26CardColor().alpha * 0.92f),
+                                    )
+                                )
+                            )
+                        }
                     ),
                 content = content,
             )
@@ -333,8 +354,9 @@ fun Ios26ActionSheet(
     subtitle: String? = null,
     actions: List<Ios26Action>,
     onDismiss: () -> Unit,
+    backdrop: Backdrop? = null,
 ) {
-    Ios26Dialog(onDismissRequest = onDismiss) {
+    Ios26Dialog(onDismissRequest = onDismiss, backdrop = backdrop) {
         if (!title.isNullOrEmpty()) {
             Column(
                 modifier = Modifier
@@ -641,6 +663,7 @@ fun Ios26EditTextDialog(
     hint: String? = null,
     maxLength: Int? = null,
     hexOnly: Boolean = false,
+    backdrop: Backdrop? = null,
 ) {
     var text by remember {
         mutableStateOf(TextFieldValue(text = data, selection = TextRange(data.length)))
@@ -648,7 +671,7 @@ fun Ios26EditTextDialog(
     val focusRequest = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequest.requestFocus() } }
 
-    Ios26Dialog(onDismissRequest = onDismiss) {
+    Ios26Dialog(onDismissRequest = onDismiss, backdrop = backdrop) {
         Column(modifier = Modifier.padding(20.dp)) {
             Ios26DialogTitle(title)
             Spacer(modifier = Modifier.height(14.dp))

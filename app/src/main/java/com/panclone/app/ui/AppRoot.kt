@@ -303,6 +303,7 @@ fun AppRoot(
 
     if (uploadChoiceVisible) {
         Ios26ActionSheet(
+            backdrop = LocalPageBackdrop.current,
             title = "上传内容",
             actions = listOf(
                 Ios26Action("上传文件") {
