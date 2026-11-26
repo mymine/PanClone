@@ -269,7 +269,7 @@ private fun ShareCard(
         }
         if (!selecting) {
             Spacer(Modifier.width(6.dp))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
                 ShareMiniPill("复制链接", danger = false, onClick = onCopy)
                 ShareMiniPill("取消分享", danger = true, onClick = onCancel)
             }
@@ -282,17 +282,17 @@ private fun ShareMiniPill(text: String, danger: Boolean, onClick: () -> Unit) {
     val colors = LocalAppColors.current
     val fg = if (danger) colors.danger else colors.accent
     val bg = if (danger) colors.danger.copy(alpha = 0.10f) else colors.accent.copy(alpha = 0.10f)
-    Text(
-        text,
-        color = fg,
-        fontSize = 12.sp,
-        maxLines = 1,
+    Box(
         modifier = Modifier
+            .width(64.dp)
+            .height(24.dp)
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = fg, fontSize = 11.sp, maxLines = 1)
+    }
 }
 
 private fun fullShareText(item: ShareRecord): String =

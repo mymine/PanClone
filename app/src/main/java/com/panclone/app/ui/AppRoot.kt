@@ -126,11 +126,6 @@ fun AppRoot(
     when (screen) {
         Screen.LOGIN -> LoginScreen(onLoggedIn = { screen = Screen.MAIN })
         Screen.PLAYER -> PlayerScreen(file = current, onBack = { screen = Screen.MAIN })
-        Screen.PREVIEW -> PreviewScreen(
-            files = previewItems,
-            initialIndex = previewIndex,
-            onBack = { screen = Screen.MAIN },
-        )
         Screen.RECYCLE -> RecycleBinScreen(onBack = { screen = Screen.MAIN })
         Screen.MYSHARE -> MyShareScreen(onBack = { screen = Screen.MAIN })
         Screen.LOCAL_PICKER -> LocalFilePickerScreen(
@@ -159,7 +154,7 @@ fun AppRoot(
                 screen = Screen.MAIN
             },
         )
-        Screen.MAIN, Screen.AUDIO -> {
+        Screen.MAIN, Screen.AUDIO, Screen.PREVIEW -> {
             val stateHolder = rememberSaveableStateHolder()
             val pageBackdrop = rememberLayerBackdrop()
             val filesVm: FilesViewModel = viewModel()
@@ -333,6 +328,16 @@ fun AppRoot(
                             backdrop = pageBackdrop,
                             onDismiss = { filesVm.closeCreate() },
                             onCreate = { name -> filesVm.createFolder(name) },
+                        )
+                    }
+
+                    // 预览叠加在 MAIN 之上：MAIN 分支保持存活，
+                    // 文件列表的滚动状态不会被销毁，返回时原封不动、零滚动。
+                    if (screen == Screen.PREVIEW) {
+                        PreviewScreen(
+                            files = previewItems,
+                            initialIndex = previewIndex,
+                            onBack = { screen = Screen.MAIN },
                         )
                     }
                 }

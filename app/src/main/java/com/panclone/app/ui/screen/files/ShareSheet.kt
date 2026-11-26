@@ -326,39 +326,13 @@ fun ShareDialog(
                             .clickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                 indication = null,
-                            ) { copy(state.link, "链接已复制") }
+                            ) {
+                                val text = if (state.pwd.isBlank()) state.link else "${state.link} 提取码:${state.pwd}"
+                                copy(text, "链接和提取码已复制")
+                            }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.cardSecondary)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("提取码", fontSize = 11.sp, color = colors.textSecondary)
-                        Text(state.pwd, fontSize = 13.sp, color = colors.textPrimary)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "复制",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.accent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null,
-                            ) { copy(state.pwd, "提取码已复制") }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(

@@ -302,12 +302,14 @@ fun RecycleBinScreen(onBack: () -> Unit) {
                                     )
                                 }
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                RecycleMiniButton("还原", danger = false) {
-                                    runOp({ repo.recycleRestore(listOf(item.fsId)) }, "已还原「${item.name}」")
+                            if (!selectMode) {
+                                Spacer(Modifier.width(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    RecycleMiniButton("还原", danger = false) {
+                                        runOp({ repo.recycleRestore(listOf(item.fsId)) }, "已还原「${item.name}」")
+                                    }
+                                    RecycleMiniButton("删除", danger = true) { confirmDelete = true; selected.clear(); selected.add(item.fsId) }
                                 }
-                                RecycleMiniButton("删除", danger = true) { confirmDelete = true; selected.clear(); selected.add(item.fsId) }
                             }
                         }
                     }
