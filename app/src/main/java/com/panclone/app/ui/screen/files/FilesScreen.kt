@@ -130,7 +130,6 @@ fun FilesScreen(
             lastScrollPos = pos
         }
     }
-    }
 
     LaunchedEffect(state.message) {
         if (state.message.isNotBlank()) {
