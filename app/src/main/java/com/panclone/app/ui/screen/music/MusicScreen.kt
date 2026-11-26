@@ -1,5 +1,6 @@
 package com.panclone.app.ui.screen.music
 
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 
@@ -13,8 +14,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
-import androidx.compose.foundation.gestures.NestedScrollSource
-import androidx.compose.foundation.gestures.NestedScrollConnection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column

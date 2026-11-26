@@ -19,8 +19,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.foundation.gestures.NestedScrollSource
-import androidx.compose.foundation.gestures.NestedScrollConnection
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -647,7 +645,6 @@ fun FilesScreen(
         )
     }
 }
-
 
 // ==================== 123 网盘式排序面板 ====================
 
