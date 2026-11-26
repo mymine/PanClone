@@ -11,22 +11,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -49,6 +46,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -75,12 +73,14 @@ import com.panclone.app.ui.screen.files.downloadAll
 import com.panclone.app.ui.screen.files.thumbUrlOf
 import com.panclone.app.ui.theme.LocalAppColors
 
-/** 图片预览：顶部按需显示；底部始终提供实时模糊文件操作栏。 */
 @Composable
 fun PreviewScreen(
     files: List<PanFile>,
     initialIndex: Int,
     onBack: () -> Unit,
+    recycleMode: Boolean = false,
+    onRecycleRestore: (PanFile) -> Unit = {},
+    onRecycleDelete: (PanFile) -> Unit = {},
     vm: PreviewViewModel = viewModel(),
     filesVm: FilesViewModel = viewModel(),
 ) {
@@ -101,16 +101,12 @@ fun PreviewScreen(
     val filesState by filesVm.state.collectAsState()
     val currentIndex = pagerState.currentPage.coerceIn(files.indices)
     val currentFile = files[currentIndex]
-    var controlsVisible by remember { mutableStateOf(false) }
+    var controlsVisible by remember { mutableStateOf(recycleMode) }
     var moreExpanded by remember { mutableStateOf(false) }
     var renameFile by remember { mutableStateOf<PanFile?>(null) }
     var deleteTarget by remember { mutableStateOf<PanFile?>(null) }
 
-    LaunchedEffect(currentIndex) {
-        // 左右滑动后保持顶栏/底栏显示，直到用户再次点击图片隐藏
-        moreExpanded = false
-        renameFile = null
-    }
+    LaunchedEffect(currentIndex) { moreExpanded = false; renameFile = null }
     LaunchedEffect(filesState.message) {
         if (filesState.message.isNotBlank()) {
             Toast.makeText(context, filesState.message, Toast.LENGTH_SHORT).show()
@@ -119,11 +115,7 @@ fun PreviewScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .layerBackdrop(previewBackdrop),
-        ) {
+        Box(Modifier.fillMaxSize().layerBackdrop(previewBackdrop)) {
             HorizontalPager(
                 state = pagerState,
                 key = { files[it].fsId },
@@ -132,8 +124,8 @@ fun PreviewScreen(
             ) { page ->
                 val file = files[page]
                 val thumb = thumbUrlOf(file)
-                val imageUrl = state.imageUrls[file.fsId]
-                LaunchedEffect(file.fsId) { vm.load(file) }
+                val imageUrl = if (recycleMode) null else state.imageUrls[file.fsId]
+                LaunchedEffect(file.fsId) { if (!recycleMode) vm.load(file) }
                 ZoomableImage(
                     fileId = file.fsId,
                     model = imageUrl ?: thumb,
@@ -146,15 +138,10 @@ fun PreviewScreen(
 
         if (controlsVisible) {
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
-                }
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "返回", tint = Color.White) }
                 Text(
                     currentFile.name,
                     color = Color.White,
@@ -163,80 +150,84 @@ fun PreviewScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    "${currentIndex + 1} / ${files.size}",
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
+                Text("${currentIndex + 1} / ${files.size}", color = Color.White, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }
 
         if (controlsVisible) {
-            ImageBottomBar(
-                file = currentFile,
-                backdrop = previewBackdrop,
-                moreExpanded = moreExpanded,
-                renameFile = renameFile,
-                onDownload = { downloadAll(context, listOf(currentFile)) },
-                onShare = { filesVm.openShare(listOf(currentFile)) },
-                onDelete = { deleteTarget = currentFile },
-                onMore = { moreExpanded = !moreExpanded },
-                onCopy = { filesVm.openDirPicker(true, listOf(currentFile)) },
-                onMove = { filesVm.openDirPicker(false, listOf(currentFile)) },
-                onRename = { renameFile = currentFile },
-                onRenameCancel = { renameFile = null },
-                onRenameConfirm = { name ->
-                    if (name.isNotBlank()) {
-                        filesVm.rename(currentFile, name.trim())
-                        renameFile = null
-                        onBack()
+            if (recycleMode) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .clip(RoundedCornerShape(24.dp)),
+                ) {
+                    TopFadeBlur(backdrop = previewBackdrop, modifier = Modifier.matchParentSize())
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        ImageBarAction("还原", com.panclone.app.R.drawable.act_open, { onRecycleRestore(currentFile) })
+                        ImageBarAction("删除", com.panclone.app.R.drawable.act_delete, { onRecycleDelete(currentFile) })
                     }
-                },
-                onDetail = { filesVm.openDetail(currentFile) },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            )
+                }
+            } else {
+                ImageBottomBar(
+                    file = currentFile,
+                    backdrop = previewBackdrop,
+                    moreExpanded = moreExpanded,
+                    renameFile = renameFile,
+                    onDownload = { downloadAll(context, listOf(currentFile)) },
+                    onShare = { filesVm.openShare(listOf(currentFile)) },
+                    onDelete = { deleteTarget = currentFile },
+                    onMore = { moreExpanded = !moreExpanded },
+                    onCopy = { filesVm.openDirPicker(true, listOf(currentFile)) },
+                    onMove = { filesVm.openDirPicker(false, listOf(currentFile)) },
+                    onRename = { renameFile = currentFile },
+                    onRenameCancel = { renameFile = null },
+                    onRenameConfirm = { name ->
+                        if (name.isNotBlank()) {
+                            filesVm.rename(currentFile, name.trim())
+                            renameFile = null
+                            onBack()
+                        }
+                    },
+                    onDetail = { filesVm.openDetail(currentFile) },
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp),
+                )
+            }
         }
     }
 
-    deleteTarget?.let { file ->
-        Ios26AlertDialog(
-            title = "删除「${file.name}」？",
-            message = "此操作不可撤销。",
-            confirmText = "删除",
-            destructive = true,
-            onConfirm = {
-                filesVm.delete(listOf(file))
-                deleteTarget = null
-                onBack()
-            },
-            onDismiss = { deleteTarget = null },
-        )
-    }
-
-    val shareState by filesVm.share.collectAsState()
-    if (shareState.files.isNotEmpty()) {
-        ShareDialog(
-            state = shareState,
-            onDismiss = filesVm::closeShare,
-            onCreate = filesVm::createShare,
-            onModify = filesVm::modifyShare,
-        )
-    }
-    val detailFile by filesVm.detail.collectAsState()
-    detailFile?.let {
-        FileDetailDialog(it, thumbUrlOf(it), filesVm::closeDetail)
-    }
-    val dirPick by filesVm.dirPick.collectAsState()
-    if (dirPick.visible) {
-        DirPickerDialog(
-            title = if (dirPick.copy) "复制到" else "移动到",
-            count = dirPick.files.size,
-            onDismiss = filesVm::closeDirPicker,
-            onPick = filesVm::confirmDirPicker,
-        )
+    if (!recycleMode) {
+        deleteTarget?.let { file ->
+            Ios26AlertDialog(
+                title = "删除「${file.name}」？",
+                message = "此操作不可撤销。",
+                confirmText = "删除",
+                destructive = true,
+                onConfirm = { filesVm.delete(listOf(file)); deleteTarget = null; onBack() },
+                onDismiss = { deleteTarget = null },
+            )
+        }
+        val shareState by filesVm.share.collectAsState()
+        if (shareState.files.isNotEmpty()) {
+            ShareDialog(
+                state = shareState,
+                onDismiss = filesVm::closeShare,
+                onCreate = filesVm::createShare,
+                onModify = filesVm::modifyShare,
+            )
+        }
+        val detailFile by filesVm.detail.collectAsState()
+        detailFile?.let { FileDetailDialog(it, thumbUrlOf(it), filesVm::closeDetail) }
+        val dirPick by filesVm.dirPick.collectAsState()
+        if (dirPick.visible) {
+            DirPickerDialog(
+                title = if (dirPick.copy) "复制到" else "移动到",
+                count = dirPick.files.size,
+                onDismiss = filesVm::closeDirPicker,
+                onPick = filesVm::confirmDirPicker,
+            )
+        }
     }
 }
 
@@ -255,22 +246,13 @@ private fun ZoomableImage(
         scale = nextScale
         offset = if (nextScale > 1f) offset + panChange else Offset.Zero
     }
-
     Box(
-        Modifier
-            .fillMaxSize()
-            .transformable(
-                state = transformState,
-                canPan = { scale > 1f },
-                lockRotationOnZoomPan = true,
-            )
+        Modifier.fillMaxSize()
+            .transformable(state = transformState, canPan = { scale > 1f }, lockRotationOnZoomPan = true)
             .pointerInput(fileId) {
                 detectTapGestures(
                     onTap = { onTap() },
-                    onDoubleTap = {
-                        scale = if (scale > 1f) 1f else 2.5f
-                        if (scale == 1f) offset = Offset.Zero
-                    },
+                    onDoubleTap = { scale = if (scale > 1f) 1f else 2.5f; if (scale == 1f) offset = Offset.Zero },
                 )
             },
         contentAlignment = Alignment.Center,
@@ -281,33 +263,16 @@ private fun ZoomableImage(
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 loading = {
-                    if (thumbnail != null) {
-                        AsyncImage(
-                            model = thumbnail,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else CircularProgressIndicator(color = Color.White)
+                    if (thumbnail != null) AsyncImage(model = thumbnail, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    else CircularProgressIndicator(color = Color.White)
                 },
                 error = {
-                    if (thumbnail != null && thumbnail != model) {
-                        AsyncImage(
-                            model = thumbnail,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else Text(error ?: "图片加载失败", color = Color.White)
+                    if (thumbnail != null && thumbnail != model) AsyncImage(model = thumbnail, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    else Text(error ?: "图片加载失败", color = Color.White)
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    },
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
+                },
             )
             error != null -> Text(error, color = Color.White)
             else -> CircularProgressIndicator(color = Color.White)
@@ -337,50 +302,23 @@ private fun ImageBottomBar(
     val shape = RoundedCornerShape(24.dp)
     var renameText by remember(renameFile?.fsId) { mutableStateOf(renameFile?.name.orEmpty()) }
     val focusRequester = remember(renameFile?.fsId) { FocusRequester() }
-    LaunchedEffect(renameFile?.fsId) {
-        if (renameFile != null) runCatching { focusRequester.requestFocus() }
-    }
-    // 键盘弹出时把操作栏抬到 IME 上方，避免输入框被遮挡。
+    LaunchedEffect(renameFile?.fsId) { if (renameFile != null) runCatching { focusRequester.requestFocus() } }
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-
-    Box(
-        modifier
-            .clip(shape)
-            .padding(bottom = imeBottom),
-    ) {
+    Box(modifier.clip(shape).padding(bottom = imeBottom)) {
         TopFadeBlur(backdrop = backdrop, modifier = Modifier.matchParentSize())
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             if (renameFile != null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.foundation.text.BasicTextField(
                         value = renameText,
                         onValueChange = { renameText = it },
                         singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            lineHeight = 20.sp,
-                        ),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .focusRequester(focusRequester)
-                            .padding(horizontal = 12.dp)
-                            .wrapContentHeight(Alignment.CenterVertically),
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp, lineHeight = 20.sp),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.12f)).focusRequester(focusRequester).padding(horizontal = 12.dp).wrapContentHeight(Alignment.CenterVertically),
                     )
                     Text("取消", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onRenameCancel).padding(10.dp))
-                    Text(
-                        "确定",
-                        color = Color(0xFF70B7FF),
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { onRenameConfirm(renameText) }.padding(10.dp),
-                    )
+                    Text("确定", color = Color(0xFF70B7FF), fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { onRenameConfirm(renameText) }.padding(10.dp))
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -404,26 +342,12 @@ private fun ImageBottomBar(
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.ImageBarAction(
-    label: String,
-    @androidx.annotation.DrawableRes iconRes: Int,
-    onClick: () -> Unit,
-) {
+private fun androidx.compose.foundation.layout.RowScope.ImageBarAction(label: String, @androidx.annotation.DrawableRes iconRes: Int, onClick: () -> Unit) {
     Column(
-        Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(12.dp))
-             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 7.dp),
+        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = label,
-            tint = Color.Unspecified,
-            modifier = Modifier.size(24.dp),
-        )
+        Icon(painter = painterResource(iconRes), contentDescription = label, tint = Color.Unspecified, modifier = Modifier.size(24.dp))
         Spacer(Modifier.height(4.dp))
         Text(label, color = Color.White, fontSize = 11.sp, maxLines = 1)
     }

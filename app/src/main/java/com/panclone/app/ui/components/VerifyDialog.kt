@@ -68,6 +68,7 @@ fun VerifyDialog(
 
     var step by remember { mutableStateOf("准备验证…") }
     var phone by remember { mutableStateOf("") }
+    var authAction by remember { mutableStateOf("recyclebin") }
     var code by remember { mutableStateOf("") }
     val tokenState = remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -87,13 +88,14 @@ fun VerifyDialog(
         step = "正在查询验证方式…"
         val apiResp = api.verifyGetApi(vars.token)
         if (!apiResp.isSuccess) {
-            error = apiResp.msg.ifBlank { "验证方式查询失败" }; busy = false; return
+            error = apiResp.msg.ifBlank { "验证方式查询失败（${apiResp.errno}）" }; busy = false; return
         }
+        authAction = apiResp.ppAuthName.ifBlank { "recyclebin" }
         phone = apiResp.data?.mobile ?: apiResp.data?.originalMobile ?: ""
         step = "正在发送短信验证码…"
-        val sendResp = api.verifySendSms(vars.token)
+        val sendResp = api.verifySendSms(vars.token, authAction)
         if (!sendResp.isSuccess) {
-            error = sendResp.msg.ifBlank { "验证码发送失败" }; busy = false; return
+            error = sendResp.msg.ifBlank { "验证码发送失败（${sendResp.errno}）" }; busy = false; return
         }
         countdown = 60
         canResend = false
@@ -126,9 +128,9 @@ fun VerifyDialog(
             if (encrypted.isBlank()) {
                 error = "验证码加密失败"; busy = false; return@launch
             }
-            val check = api.verifyCheckSms(tokenState.value, encrypted, pk.key)
+            val check = api.verifyCheckSms(tokenState.value, encrypted, pk.key, authAction)
             if (!check.isSuccess) {
-                error = check.msg.ifBlank { "验证码错误，请重试" }; busy = false; return@launch
+                error = check.msg.ifBlank { "验证码错误（${check.errno}）" }; busy = false; return@launch
             }
             step = "正在写入验证状态…"
             val commit = api.verifyCommitAuth()

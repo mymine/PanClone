@@ -1,7 +1,23 @@
 package com.panclone.app.data.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+
+object StringIntSerializer : KSerializer<Int> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("StringInt", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeString(value.toString())
+    override fun deserialize(decoder: Decoder): Int {
+        val element = decoder.decodeSerializableValue(JsonElement.serializer())
+        return element.toString().trim('"').toIntOrNull() ?: -1
+    }
+}
 
 @Serializable
 data class PanFile(
@@ -66,7 +82,6 @@ data class ShareResponse(
     @SerialName("show_msg") val showMsg: String = "",
 )
 
-/** 会员产品（当前/历史） */
 @Serializable
 data class VipProduct(
     @SerialName("cluster") val cluster: String = "",
@@ -76,13 +91,11 @@ data class VipProduct(
     @SerialName("expired_time") val expiredTime: Long = 0,
 )
 
-/** /rest/2.0/membership/user?method=query 响应 */
 @Serializable
 data class VipQueryResponse(
     @SerialName("current_product_v2") val current: VipProduct? = null,
     @SerialName("previous_product") val previous: VipProduct? = null,
 ) {
-    /** 当前是否会员（未到期） */
     val vipActive: Boolean
         get() = current != null && current.productType.isNotBlank() &&
             current.expiredTime > System.currentTimeMillis() / 1000
@@ -94,13 +107,11 @@ data class SimpleResponse(
     @SerialName("errno") val errno: Int = -1,
     @SerialName("show_msg") val showMsg: String = "",
     @SerialName("request_id") val requestId: Long = 0,
-    /** errno=132 风控验证时服务端下发的组件参数 */
     @SerialName("authwidget") val authwidget: VerifyWidget? = null,
     @SerialName("verify_scene") val verifyScene: Int = 0,
     @SerialName("taskid") val taskId: Long = 0,
 )
 
-/** 传输任务状态 */
 @Serializable
 enum class TransferState { PENDING, RUNNING, PAUSED, DONE, FAILED }
 
@@ -117,10 +128,8 @@ data class TransferTask(
     val size: Long = 0,
     val thumb: String = "",
     val directUrl: String = "",
-    /** 第三方分享上传时的源 URI（原位读取，不复制到缓存）。 */
     val sourceUri: String = "",
     val done: Long = 0,
-    /** 完成时间（秒），已完成组内按此倒序 */
     val doneAt: Long = 0,
     val state: TransferState = TransferState.PENDING,
     val error: String = "",
@@ -128,22 +137,15 @@ data class TransferTask(
     val progress: Float get() = if (size <= 0) 0f else (done.toFloat() / size).coerceIn(0f, 1f)
 }
 
-/** 深浅色模式 */
+@Serializable
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-
-
-// ==================== 音频分类列表（/api/categorylist） ====================
-
-/** /api/categorylist 用 info 字段承载文件列表，复用 PanFile 结构。 */
 @Serializable
 data class CategoryListResponse(
     @SerialName("errno") val errno: Int = -1,
     @SerialName("info") val list: List<PanFile> = emptyList(),
     @SerialName("show_msg") val showMsg: String = "",
 )
-
-// ==================== 回收站（/api/recycle/*） ====================
 
 @Serializable
 data class RecycleItem(
@@ -168,8 +170,6 @@ data class RecycleListResponse(
     @SerialName("list") val list: List<RecycleItem> = emptyList(),
     @SerialName("show_msg") val showMsg: String = "",
 )
-
-// ==================== 分享记录（/share/record） ====================
 
 @Serializable
 data class ShareRecord(
@@ -198,9 +198,6 @@ data class ShareRecordResponse(
     @SerialName("show_msg") val showMsg: String = "",
 )
 
-// ==================== 风控强制验证（errno=132） ====================
-
-/** errno=132 响应里的 authwidget 参数 */
 @Serializable
 data class VerifyWidget(
     @SerialName("saferand") val saferand: String = "",
@@ -208,7 +205,6 @@ data class VerifyWidget(
     @SerialName("safetpl") val safetpl: String = "",
 )
 
-/** /api/gettemplatevariable 取回的完整变量（含 bdstoken + token） */
 @Serializable
 data class TemplateVariableResponse(
     @SerialName("errno") val errno: Int = -1,
@@ -223,13 +219,13 @@ data class TemplateVariables(
     @SerialName("uk") val uk: Long = 0,
 )
 
-/** /v2/sapi/authwidgetverify?action=getapi 返回 */
 @Serializable
 data class VerifyApiResponse(
-    @SerialName("errno") val errno: Int = -1,
+    @Serializable(with = StringIntSerializer::class) @SerialName("errno") val errno: Int = -1,
     @SerialName("msg") val msg: String = "",
     @SerialName("data") val data: VerifyMethods? = null,
     @SerialName("forgot") val forgot: String = "",
+    @SerialName("ppAuthName") val ppAuthName: String = "",
 ) {
     val isSuccess: Boolean get() = errno == 110000 || errno == 0
 }
@@ -241,17 +237,16 @@ data class VerifyMethods(
     @SerialName("original_mobile") val originalMobile: String = "",
 )
 
-/** /v2/getpublickey 返回（RSA 加密短信验证码用） */
 @Serializable
 data class VerifyPublicKey(
+    @Serializable(with = StringIntSerializer::class) @SerialName("errno") val errno: Int = -1,
     @SerialName("pubkey") val pubkey: String = "",
     @SerialName("key") val key: String = "",
 )
 
-/** /v2/sapi/authwidgetverify?action=send / check 通用返回 */
 @Serializable
 data class VerifyActionResponse(
-    @SerialName("errno") val errno: Int = -1,
+    @Serializable(with = StringIntSerializer::class) @SerialName("errno") val errno: Int = -1,
     @SerialName("msg") val msg: String = "",
     @SerialName("authsid") val authsid: String = "",
     @SerialName("verifytoken") val verifytoken: String = "",
