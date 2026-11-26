@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -429,7 +431,7 @@ object AudioPlaybackManager {
 
     private suspend fun readArtwork(url: String): ByteArray? = withContext(Dispatchers.IO) {
         val retriever = MediaMetadataRetriever()
-        try {
+        val raw = try {
             retriever.setDataSource(
                 url,
                 mapOf(
@@ -442,6 +444,26 @@ object AudioPlaybackManager {
             null
         } finally {
             runCatching { retriever.release() }
+        }
+        raw?.let { compressArtwork(it) }
+    }
+
+    /** 内嵌封面可能是几 MB 原图，压到最大边 320px/JPEG80，通常几十 KB。 */
+    private fun compressArtwork(raw: ByteArray): ByteArray? {
+        val src = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
+        val maxSide = 320
+        val scale = minOf(1f, maxSide.toFloat() / maxOf(src.width, src.height).coerceAtLeast(1))
+        val w = (src.width * scale).toInt().coerceAtLeast(1)
+        val h = (src.height * scale).toInt().coerceAtLeast(1)
+        val out = if (w == src.width && h == src.height) src
+            else Bitmap.createScaledBitmap(src, w, h, true)
+        return runCatching {
+            val bos = java.io.ByteArrayOutputStream()
+            out.compress(Bitmap.CompressFormat.JPEG, 80, bos)
+            bos.toByteArray()
+        }.getOrNull().also {
+            if (out !== src) out.recycle()
+            src.recycle()
         }
     }
 

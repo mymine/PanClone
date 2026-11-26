@@ -10,7 +10,7 @@ import java.io.File
  * 总量上限 80MB；超额时按“最久未修改”依次覆盖删除旧文件，保留正在写入的项。
  */
 object CacheStore {
-    private const val LIMIT_BYTES = 80L * 1024 * 1024
+    private const val LIMIT_BYTES = 180L * 1024 * 1024
 
     fun dir(context: Context, name: String): File =
         File(context.cacheDir, name).apply { mkdirs() }
