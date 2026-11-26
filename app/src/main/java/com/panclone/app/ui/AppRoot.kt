@@ -38,6 +38,8 @@ import com.panclone.app.data.UploadCoordinator
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
 import com.panclone.app.ui.components.AudioMiniPlayer
+import com.panclone.app.ui.components.AudioPlayerTransition
+import com.panclone.app.ui.components.rememberAudioPlayerTransition
 import com.panclone.app.ui.components.FloatingActionFab
 import com.panclone.app.ui.components.IosIcons
 import com.panclone.app.ui.components.LiquidGlassTabBar
@@ -114,6 +116,7 @@ fun AppRoot(
     val playback by AudioPlaybackManager.state.collectAsState()
     val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
     val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
+    val audioTransition = rememberAudioPlayerTransition()
 
     BackHandler(
         enabled = screen == Screen.PREVIEW || screen == Screen.AUDIO,
@@ -133,6 +136,7 @@ fun AppRoot(
             files = previewItems,
             initialIndex = previewIndex,
             onBack = { screen = Screen.MAIN },
+            transition = audioTransition,
         )
         Screen.LOCAL_PICKER -> LocalFilePickerScreen(
             mode = localPickerMode,
@@ -217,6 +221,9 @@ fun AppRoot(
                                             }
                                             previewIndex = previewItems.indexOfFirst { it.fsId == file.fsId }.coerceAtLeast(0)
                                             AudioPlaybackManager.playQueue(previewItems, previewIndex)
+                                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                                audioTransition.update(0f)
+                                            }
                                             screen = Screen.AUDIO
                                         }
                                     }
@@ -232,6 +239,9 @@ fun AppRoot(
                                         previewItems = queue
                                         previewIndex = index.coerceIn(queue.indices)
                                         AudioPlaybackManager.playQueue(previewItems, previewIndex)
+                                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+                                            audioTransition.update(0f)
+                                        }
                                         screen = Screen.AUDIO
                                     },
                                 )
@@ -282,6 +292,7 @@ fun AppRoot(
                                 previewIndex = playback.index.coerceIn(playback.queue.indices)
                                 screen = Screen.AUDIO
                             },
+                            transition = audioTransition,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth(0.92f)

@@ -3,13 +3,11 @@ package com.panclone.app.ui.screen.player
 import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,15 +51,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.player.AudioPlaybackManager
+import com.panclone.app.ui.components.AudioPlayerTransition
 import com.panclone.app.ui.components.RotatingAlbumArt
 import com.panclone.app.ui.screen.files.thumbUrlOf
 import com.panclone.app.util.formatDuration
@@ -82,6 +79,7 @@ fun AudioPlayerScreen(
     files: List<PanFile>,
     initialIndex: Int,
     onBack: () -> Unit,
+    transition: AudioPlayerTransition,
 ) {
     val playback by AudioPlaybackManager.state.collectAsState()
     val artwork by AudioPlaybackManager.artwork.collectAsState()
@@ -114,29 +112,45 @@ fun AudioPlayerScreen(
         if (!dragging) sliderValue = progress
     }
 
-    val dragOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    // 与迷你条共享展开进度：下拉跟手收起，松手吸附到 0（收回）或 1（弹回）。
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var pageHeight by remember { mutableFloatStateOf(1f) }
-
-    // 跟手收回：位移直接作用于整页；松手时位移过半即关闭，否则弹回（同小米播放器判定）。
+    fun collapseThenBack() {
+        scope.launch {
+            if (transition.progress.value > 0.01f) transition.settle(false)
+            onBack()
+        }
+    }
     Box(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { pageHeight = it.height.coerceAtLeast(1).toFloat() }
-            .offset { androidx.compose.ui.unit.IntOffset(0, dragOffset.value.toInt()) }
+            .graphicsLayer {
+                val p = transition.progress.value.coerceIn(0f, 1f)
+                val s = 0.92f + 0.08f * p
+                scaleX = s; scaleY = s
+                alpha = p
+            }
             .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { _, amount ->
-                        scope.launch { dragOffset.snapTo((dragOffset.value + amount).coerceAtLeast(0f)) }
+                var collapseTravel = 0f
+                detectDragGestures(
+                    onDragStart = { collapseTravel = 0f },
+                    onDrag = { change, drag ->
+                        change.consume()
+                        if (drag.y > 0f) {
+                            collapseTravel += drag.y
+                            scope.launch {
+                                transition.update(1f - collapseTravel / 420f)
+                            }
+                        }
                     },
                     onDragEnd = {
                         scope.launch {
-                            if (dragOffset.value / pageHeight > 0.5f) onBack()
-                            else dragOffset.animateTo(0f, androidx.compose.animation.core.spring(0f, 400f))
+                            val back = collapseTravel > 140f || transition.progress.value < 0.55f
+                            transition.settle(!back)
+                            if (back) onBack()
                         }
                     },
                     onDragCancel = {
-                        scope.launch { dragOffset.animateTo(0f, androidx.compose.animation.core.spring(0f, 400f)) }
+                        scope.launch { transition.settle(transition.progress.value >= 0.55f) }
                     },
                 )
             }
@@ -172,7 +186,7 @@ fun AudioPlayerScreen(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = ::collapseThenBack) {
                 Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
             }
             Text(

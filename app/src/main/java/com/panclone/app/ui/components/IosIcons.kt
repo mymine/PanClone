@@ -154,20 +154,16 @@ object IosIcons {
                 strokeLineCap = Round,
                 strokeLineJoin = RoundJoin,
             ) {
-                moveTo(9f, 17.5f)
-                curveTo(9f, 18.88f, 7.66f, 20f, 6f, 20f)
-                curveTo(4.34f, 20f, 3f, 18.88f, 3f, 17.5f)
-                curveTo(3f, 16.12f, 4.34f, 15f, 6f, 15f)
-                curveTo(6.71f, 15f, 7.36f, 15.2f, 7.88f, 15.55f)
-                moveTo(9f, 17.5f)
-                lineTo(9f, 5f)
-                lineTo(20f, 3f)
-                lineTo(20f, 15.5f)
-                moveTo(20f, 15.5f)
-                curveTo(20f, 16.88f, 18.66f, 18f, 17f, 18f)
-                curveTo(15.34f, 18f, 14f, 16.88f, 14f, 15.5f)
-                curveTo(14f, 14.12f, 15.34f, 13f, 17f, 13f)
-                curveTo(17.71f, 13f, 18.36f, 13.2f, 18.88f, 13.55f)
+                // 单音符：收在 5~19 内，尺寸与文件/传输图标一致
+                moveTo(10f, 17f)
+                curveTo(10f, 18.1f, 9.1f, 19f, 8f, 19f)
+                curveTo(6.9f, 19f, 6f, 18.1f, 6f, 17f)
+                curveTo(6f, 15.9f, 6.9f, 15f, 8f, 15f)
+                curveTo(8.55f, 15f, 9.05f, 15.2f, 9.4f, 15.5f)
+                moveTo(10f, 17f)
+                lineTo(10f, 5.5f)
+                lineTo(19f, 3.5f)
+                lineTo(19f, 14f)
             }
         }.build()
     }
