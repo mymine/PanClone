@@ -1,9 +1,7 @@
 package com.panclone.app.ui.screen.player
 
-import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +54,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,7 +63,6 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.player.AudioPlaybackManager
-import com.panclone.app.ui.components.AudioPlayerTransition
 import com.panclone.app.ui.components.RotatingAlbumArt
 import com.panclone.app.ui.screen.files.thumbUrlOf
 import com.panclone.app.util.formatDuration
@@ -79,7 +75,6 @@ fun AudioPlayerScreen(
     files: List<PanFile>,
     initialIndex: Int,
     onBack: () -> Unit,
-    transition: AudioPlayerTransition,
 ) {
     val playback by AudioPlaybackManager.state.collectAsState()
     val artwork by AudioPlaybackManager.artwork.collectAsState()
@@ -112,48 +107,11 @@ fun AudioPlayerScreen(
         if (!dragging) sliderValue = progress
     }
 
-    // 与迷你条共享展开进度：下拉跟手收起，松手吸附到 0（收回）或 1（弹回）。
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    fun collapseThenBack() {
-        scope.launch {
-            if (transition.progress.value > 0.01f) transition.settle(false)
-            onBack()
-        }
-    }
+    // 外壳（PlayerShell）统一负责展开/收回动画与手势，这里只渲染全屏内容。
+    fun collapseThenBack() = onBack()
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                val p = transition.progress.value.coerceIn(0f, 1f)
-                val s = 0.92f + 0.08f * p
-                scaleX = s; scaleY = s
-                alpha = p
-            }
-            .pointerInput(Unit) {
-                var collapseTravel = 0f
-                detectDragGestures(
-                    onDragStart = { collapseTravel = 0f },
-                    onDrag = { change, drag ->
-                        change.consume()
-                        if (drag.y > 0f) {
-                            collapseTravel += drag.y
-                            scope.launch {
-                                transition.update(1f - collapseTravel / 420f)
-                            }
-                        }
-                    },
-                    onDragEnd = {
-                        scope.launch {
-                            val back = collapseTravel > 140f || transition.progress.value < 0.55f
-                            transition.settle(!back)
-                            if (back) onBack()
-                        }
-                    },
-                    onDragCancel = {
-                        scope.launch { transition.settle(transition.progress.value >= 0.55f) }
-                    },
-                )
-            }
             .background(Color(0xFF07111F)),
     ) {
         if (cover != null) {

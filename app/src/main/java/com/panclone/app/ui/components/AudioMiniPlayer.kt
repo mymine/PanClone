@@ -1,6 +1,5 @@
 package com.panclone.app.ui.components
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -58,7 +57,6 @@ import com.panclone.app.ui.screen.player.NowPlayingAlbumArtShape
 import com.panclone.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.max
 import kotlin.math.abs
 
 /**
@@ -78,7 +76,6 @@ fun AudioMiniPlayer(
     onOpen: () -> Unit,
     onDismissed: () -> Unit,
     onExpand: () -> Unit,
-    transition: AudioPlayerTransition,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
@@ -92,12 +89,8 @@ fun AudioMiniPlayer(
         modifier
             .height(64.dp)
             .graphicsLayer {
-                val p = transition.progress.value.coerceIn(0f, 1f)
-                val scale = 1f + 0.08f * p
                 translationX = offsetX
-                translationY = -18f * p
-                scaleX = scale; scaleY = scale
-                alpha = ((1f - abs(offsetX) / 420f) * (1f - p)).coerceIn(0f, 1f)
+                alpha = (1f - abs(offsetX) / 420f).coerceIn(0.2f, 1f)
             }
             .drawBackdrop(
                 backdrop = backdrop,
@@ -110,49 +103,22 @@ fun AudioMiniPlayer(
                 onDrawSurface = { drawRect(container) },
             )
             .pointerInput(Unit) {
-                var expandTravel = 0f
                 detectDragGestures(
-                    onDragStart = { expandTravel = 0f },
                     onDrag = { change, drag ->
                         change.consume()
-                        if (abs(drag.x) > abs(drag.y)) {
-                            offsetX += drag.x
-                        } else {
-                            // 上滑跟手展开：滑到哪里就展开到哪里。
-                            expandTravel = (expandTravel - drag.y).coerceAtLeast(0f)
-                            scope.launch {
-                                transition.update(expandTravel / 420f)
-                            }
-                        }
+                        offsetX += drag.x
                     },
                     onDragEnd = {
-                        when {
-                            abs(offsetX) > 150f -> {
-                                AudioPlaybackManager.dismissAndStop()
-                                onDismissed()
-                            }
-                            expandTravel > 0f -> {
-                                scope.launch {
-                                    val expand = expandTravel > 140f || transition.progress.value > 0.45f
-                                    transition.settle(expand)
-                                    if (expand) onExpand()
-                                }
-                            }
+                        if (abs(offsetX) > 150f) {
+                            AudioPlaybackManager.dismissAndStop()
+                            onDismissed()
                         }
                         scope.launch { offsetX = 0f }
                     },
-                    onDragCancel = {
-                        scope.launch { transition.settle(transition.progress.value > 0.45f) }
-                        scope.launch { offsetX = 0f }
-                    },
+                    onDragCancel = { scope.launch { offsetX = 0f } },
                 )
             }
-            .clickable {
-                scope.launch {
-                    transition.settle(true)
-                    onExpand()
-                }
-            },
+            .clickable(onClick = onExpand),
     ) {
         Row(
             Modifier

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,6 +39,7 @@ import com.panclone.app.data.UploadCoordinator
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
 import com.panclone.app.ui.components.AudioMiniPlayer
+import com.panclone.app.ui.components.PlayerShell
 import com.panclone.app.ui.components.AudioPlayerTransition
 import com.panclone.app.ui.components.rememberAudioPlayerTransition
 import com.panclone.app.ui.components.FloatingActionFab
@@ -65,7 +67,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO, LOCAL_PICKER }
+private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, LOCAL_PICKER }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
@@ -118,10 +120,11 @@ fun AppRoot(
     val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
     val audioTransition = rememberAudioPlayerTransition()
 
-    BackHandler(
-        enabled = screen == Screen.PREVIEW || screen == Screen.AUDIO,
-    ) {
+    BackHandler(enabled = screen == Screen.PREVIEW) {
         screen = Screen.MAIN
+    }
+    BackHandler(enabled = screen == Screen.MAIN && audioTransition.progress > 0.01f) {
+        audioTransition.animateTo(false)
     }
 
     when (screen) {
@@ -131,12 +134,6 @@ fun AppRoot(
             files = previewItems,
             initialIndex = previewIndex,
             onBack = { screen = Screen.MAIN },
-        )
-        Screen.AUDIO -> AudioPlayerScreen(
-            files = previewItems,
-            initialIndex = previewIndex,
-            onBack = { screen = Screen.MAIN },
-            transition = audioTransition,
         )
         Screen.LOCAL_PICKER -> LocalFilePickerScreen(
             mode = localPickerMode,
@@ -221,10 +218,7 @@ fun AppRoot(
                                             }
                                             previewIndex = previewItems.indexOfFirst { it.fsId == file.fsId }.coerceAtLeast(0)
                                             AudioPlaybackManager.playQueue(previewItems, previewIndex)
-                                            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                                                audioTransition.update(0f)
-                                            }
-                                            screen = Screen.AUDIO
+                                            audioTransition.animateTo(true)
                                         }
                                     }
                                 },
@@ -239,10 +233,7 @@ fun AppRoot(
                                         previewItems = queue
                                         previewIndex = index.coerceIn(queue.indices)
                                         AudioPlaybackManager.playQueue(previewItems, previewIndex)
-                                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
-                                            audioTransition.update(0f)
-                                        }
-                                        screen = Screen.AUDIO
+                                        audioTransition.animateTo(true)
                                     },
                                 )
                             }
@@ -273,30 +264,37 @@ fun AppRoot(
                     if (miniVisible) {
                         val currentFile = playback.queue.firstOrNull { it.fsId == playback.mediaId }
                         val art: Any? = playbackArtwork[playback.mediaId] ?: currentFile?.let(::thumbUrlOf)
-                        AudioMiniPlayer(
-                            title = currentFile?.name ?: playback.title,
-                            artwork = art,
-                            progress = if (playback.durationMs > 0) {
-                                playback.positionMs.toFloat() / playback.durationMs
-                            } else 0f,
-                            isPlaying = playback.isPlaying,
-                            backdrop = pageBackdrop,
-                            onOpen = {
-                                previewItems = playback.queue
-                                previewIndex = playback.index.coerceIn(playback.queue.indices)
-                                screen = Screen.AUDIO
-                            },
-                            onDismissed = {},
+                        PlayerShell(
+                            transition = audioTransition,
+                            miniPlayerHeight = 64.dp,
+                            bottomInset = navBarInset + 82.dp,
                             onExpand = {
                                 previewItems = playback.queue
                                 previewIndex = playback.index.coerceIn(playback.queue.indices)
-                                screen = Screen.AUDIO
                             },
-                            transition = audioTransition,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth(0.92f)
-                                .padding(bottom = navBarInset + 82.dp),
+                            onCollapse = {},
+                            miniContent = {
+                                AudioMiniPlayer(
+                                    title = currentFile?.name ?: playback.title,
+                                    artwork = art,
+                                    progress = if (playback.durationMs > 0) {
+                                        playback.positionMs.toFloat() / playback.durationMs
+                                    } else 0f,
+                                    isPlaying = playback.isPlaying,
+                                    backdrop = pageBackdrop,
+                                    onOpen = { audioTransition.animateTo(true) },
+                                    onDismissed = {},
+                                    onExpand = { audioTransition.animateTo(true) },
+                                    modifier = Modifier.fillMaxWidth(0.92f),
+                                )
+                            },
+                            playerContent = {
+                                AudioPlayerScreen(
+                                    files = previewItems,
+                                    initialIndex = previewIndex,
+                                    onBack = { audioTransition.animateTo(false) },
+                                )
+                            },
                         )
                     }
 
