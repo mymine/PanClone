@@ -44,7 +44,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -86,19 +85,12 @@ fun AudioMiniPlayer(
     else Color(0xFF121212).copy(alpha = 0.55f)
     val scope = rememberCoroutineScope()
     var offsetX by remember { mutableFloatStateOf(0f) }
-    val launching = remember { Animatable(0f) }
-    val density = LocalDensity.current
-    val screenHeightPx = with(density) { 800.dp.toPx() }  // 估算屏幕高度，用作展开位移
 
     Box(
         modifier
             .height(64.dp)
             .graphicsLayer {
-                val p = launching.value
-                val sc = 1f + 0.08f * p
                 translationX = offsetX
-                translationY = -screenHeightPx * p * 0.15f
-                scaleX = sc; scaleY = 1f + 2f * p
                 alpha = (1f - abs(offsetX) / 420f).coerceIn(0.2f, 1f)
             }
             .drawBackdrop(
@@ -124,13 +116,7 @@ fun AudioMiniPlayer(
                     onDragCancel = { scope.launch { offsetX = 0f } },
                 )
             }
-            .clickable {
-                scope.launch {
-                    launching.animateTo(1f, tween(220))
-                    onOpen()
-                    launching.snapTo(0f)
-                }
-            },
+            .clickable(onClick = onOpen),
     ) {
         Row(
             Modifier

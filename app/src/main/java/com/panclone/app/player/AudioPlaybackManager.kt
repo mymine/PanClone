@@ -70,6 +70,10 @@ object AudioPlaybackManager {
     private var generation = 0L
     private var initialized = false
     private var queueFiles: List<PanFile> = emptyList()
+    private var musicPageQueue: List<PanFile> = emptyList()
+    private var musicPageIndex: Int = 0
+    private var musicPageMode = false
+    private var oneShotMode = false
 
     fun initialize(context: Context) {
         if (initialized) return
@@ -86,6 +90,10 @@ object AudioPlaybackManager {
                     override fun onEvents(player: Player, events: Player.Events) {
                         publish()
                         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) extendQueue()
+                        if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
+                            player.playbackState == Player.STATE_ENDED) {
+                            onQueueEnded()
+                        }
                     }
 
                     override fun onMediaMetadataChanged(metadata: MediaMetadata) {
@@ -112,8 +120,20 @@ object AudioPlaybackManager {
         }
     }
 
-    fun playQueue(files: List<PanFile>, startIndex: Int) {
+    fun playQueue(files: List<PanFile>, startIndex: Int, fromMusicPage: Boolean = false) {
         if (files.isEmpty()) return
+        if (fromMusicPage) {
+            musicPageQueue = files
+            musicPageIndex = startIndex
+            musicPageMode = true
+            oneShotMode = false
+        } else if (musicPageMode && musicPageQueue.isNotEmpty()) {
+            // 非音乐页播放，但已有音乐页队列：播完后回到音乐页队列继续
+            oneShotMode = true
+        } else {
+            // 非音乐页播放，无音乐页队列：播完自动停止并移除
+            oneShotMode = true
+        }
         initialize(App.instance)
         val start = startIndex.coerceIn(files.indices)
         val target = files[start]
@@ -163,6 +183,19 @@ object AudioPlaybackManager {
                 _state.value = _state.value.copy(loadingQueue = false)
                 publish()
             }
+        }
+    }
+
+    private fun onQueueEnded() {
+        if (oneShotMode && musicPageQueue.isNotEmpty()) {
+            // 临时播放结束，回到音乐页队列继续
+            oneShotMode = false
+            musicPageMode = true
+            playQueue(musicPageQueue, musicPageIndex, fromMusicPage = true)
+        } else if (oneShotMode) {
+            // 临时播放结束，无音乐页队列，自动停止
+            oneShotMode = false
+            dismissAndStop()
         }
     }
 

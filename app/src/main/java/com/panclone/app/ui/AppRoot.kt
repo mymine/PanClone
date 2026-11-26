@@ -212,7 +212,7 @@ fun AppRoot(
                                             if (AudioPlaybackManager.state.value.mediaId == file.fsId) {
                                                 AudioPlaybackManager.playOrPause()
                                             } else {
-                                                AudioPlaybackManager.playQueue(previewItems, previewIndex)
+                                                AudioPlaybackManager.playQueue(previewItems, previewIndex, fromMusicPage = false)
                                             }
                                         }
                                     }
@@ -227,7 +227,7 @@ fun AppRoot(
                                     onPlay = { queue, index ->
                                         previewItems = queue
                                         previewIndex = index.coerceIn(queue.indices)
-                                        AudioPlaybackManager.playQueue(previewItems, previewIndex)
+                                        AudioPlaybackManager.playQueue(previewItems, previewIndex, fromMusicPage = true)
                                     },
                                 )
                             }
@@ -291,8 +291,7 @@ fun AppRoot(
                     if (screen == Screen.AUDIO) {
                         AudioPlayerHost(
                             onDismiss = { screen = Screen.MAIN },
-                            collapsedTopDp = navBarInset + 146.dp,
-                        ) {
+                                                    ) {
                             AudioPlayerScreen(
                                 files = previewItems,
                                 initialIndex = previewIndex,

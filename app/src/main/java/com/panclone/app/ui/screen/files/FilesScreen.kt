@@ -388,7 +388,7 @@ fun FilesScreen(
                         Spacer(Modifier.width(8.dp))
                         androidx.compose.foundation.text.BasicTextField(
                             value = keyword,
-                            onValueChange = { keyword = it; vm.search(it) },
+                            onValueChange = { keyword = it },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -404,7 +404,7 @@ fun FilesScreen(
                                 imeAction = androidx.compose.ui.text.input.ImeAction.Search,
                             ),
                             keyboardActions = androidx.compose.foundation.text.KeyboardActions(
-                                onSearch = { focusManager.clearFocus() },
+                                onSearch = { vm.search(keyword); focusManager.clearFocus() },
                             ),
                             decorationBox = { inner ->
                                 Box(

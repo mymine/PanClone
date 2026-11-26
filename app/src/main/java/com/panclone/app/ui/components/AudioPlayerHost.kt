@@ -20,7 +20,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -31,7 +30,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun AudioPlayerHost(
     onDismiss: () -> Unit,
-    collapsedTopDp: Dp = 0.dp,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -88,7 +86,7 @@ fun AudioPlayerHost(
                         if (dismiss) {
                             scope.launch {
                                 // 收回到迷你播放器位置
-                                anim.animateTo(with(density) { collapsedTopDp.toPx() }, spring(1f, 360f, 1f))
+                                anim.animateTo(heightPx, spring(1f, 360f, 1f))
                                 onDismiss()
                             }
                         } else {

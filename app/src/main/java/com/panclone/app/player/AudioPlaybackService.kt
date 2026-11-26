@@ -1,6 +1,8 @@
 package com.panclone.app.player
 
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
@@ -12,6 +14,32 @@ import com.panclone.app.R
 /** Media3 原生后台播放服务：音频焦点、锁屏/通知控制和前台服务生命周期交给 MediaSession。 */
 class AudioPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var resumeOnFocusGain = false
+    private lateinit var audioManager: AudioManager
+    private val focusListener = object : AudioManager.OnAudioFocusChangeListener {
+        override fun onAudioFocusChange(focusChange: Int) {
+            val player = session?.player ?: return
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    if (resumeOnFocusGain) {
+                        player.play()
+                        resumeOnFocusGain = false
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    if (player.isPlaying) {
+                        resumeOnFocusGain = true
+                        player.pause()
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    player.pause()
+                    resumeOnFocusGain = false
+                }
+            }
+        }
+    }
 
     companion object {
         const val ACTION_STOP_SERVICE = "com.panclone.app.action.STOP_AUDIO_SERVICE"
@@ -46,6 +74,16 @@ class AudioPlaybackService : MediaSessionService() {
             setSmallIcon(R.drawable.ic_notification)
         }
         setMediaNotificationProvider(provider)
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val focusRequest = AudioManager.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioManager.AudioAttributes.Builder()
+                .setUsage(AudioManager.AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioManager.AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build())
+            .setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener(focusListener)
+            .build()
+        audioManager.requestAudioFocus(focusRequest)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

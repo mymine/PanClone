@@ -107,7 +107,7 @@ fun PreviewScreen(
     var deleteTarget by remember { mutableStateOf<PanFile?>(null) }
 
     LaunchedEffect(currentIndex) {
-        controlsVisible = false
+        // 左右滑动后保持顶栏/底栏显示，直到用户再次点击图片隐藏
         moreExpanded = false
         renameFile = null
     }
@@ -349,7 +349,6 @@ private fun ImageBottomBar(
             .padding(bottom = imeBottom),
     ) {
         TopFadeBlur(backdrop = backdrop, modifier = Modifier.matchParentSize())
-        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.30f)))
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             if (renameFile != null) {
                 Row(
