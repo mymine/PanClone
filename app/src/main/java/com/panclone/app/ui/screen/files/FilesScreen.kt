@@ -174,7 +174,7 @@ fun FilesScreen(
             )
         } else {
             vm.rememberScroll(
-                key,
+                state.path,
                 state.viewMode,
                 gridState.firstVisibleItemIndex,
                 gridState.firstVisibleItemScrollOffset,
