@@ -132,7 +132,8 @@ fun FilesScreen(
                 state.items.indexOfFirst { it.fsId == id }.takeIf { it >= 0 }
             }
             if (targetIndex != null) {
-                gridState.scrollToItem(targetIndex + 1)
+                lastScrollPos = 0L
+                gridState.requestScrollToItem(targetIndex + 1)
             } else {
                 val saved = vm.scrollPosition(state.path)
                 gridState.scrollToItem(saved.index.coerceAtMost(state.items.size), saved.offset)
@@ -468,17 +469,7 @@ private fun FileGridCell(
         Modifier
             .padding(6.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(
-                when {
-                    highlighted -> colors.danger.copy(alpha = 0.18f)
-                    selected -> colors.accent.copy(alpha = 0.14f)
-                    else -> Color.Transparent
-                },
-            )
-            .then(
-                if (highlighted) Modifier.border(2.dp, colors.danger, RoundedCornerShape(14.dp))
-                else Modifier,
-            )
+            .background(if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
