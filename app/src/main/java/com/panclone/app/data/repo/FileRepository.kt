@@ -1,5 +1,6 @@
 package com.panclone.app.data.repo
 
+import com.panclone.app.App
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.RecycleItem
 import com.panclone.app.data.model.ShareRecord
