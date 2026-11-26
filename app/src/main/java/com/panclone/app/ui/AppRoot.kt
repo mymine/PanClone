@@ -39,13 +39,14 @@ import com.panclone.app.data.UploadCoordinator
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
 import com.panclone.app.ui.components.AudioMiniPlayer
+import com.panclone.app.ui.components.AudioPlayerHost
+import com.panclone.app.ui.components.GlassActionSheet
+import com.panclone.app.ui.components.GlassCreateFolderSheet
 import com.panclone.app.ui.components.FloatingActionFab
 import com.panclone.app.ui.components.IosIcons
 import com.panclone.app.ui.components.LiquidGlassTabBar
 import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
-import com.panclone.app.ui.ios.Ios26Action
-import com.panclone.app.ui.ios.Ios26ActionSheet
 import com.panclone.app.ui.screen.files.DirPickerDialog
 import com.panclone.app.ui.screen.files.FilesViewModel
 import com.panclone.app.ui.screen.files.thumbUrlOf
@@ -128,11 +129,6 @@ fun AppRoot(
             initialIndex = previewIndex,
             onBack = { screen = Screen.MAIN },
         )
-        Screen.AUDIO -> AudioPlayerScreen(
-            files = previewItems,
-            initialIndex = previewIndex,
-            onBack = { screen = Screen.MAIN },
-        )
         Screen.LOCAL_PICKER -> LocalFilePickerScreen(
             mode = localPickerMode,
             onCancel = { screen = Screen.MAIN },
@@ -159,8 +155,7 @@ fun AppRoot(
                 screen = Screen.MAIN
             },
         )
-
-        Screen.MAIN -> {
+        Screen.MAIN, Screen.AUDIO -> {
             val stateHolder = rememberSaveableStateHolder()
             val pageBackdrop = rememberLayerBackdrop()
             val filesVm: FilesViewModel = viewModel()
@@ -168,7 +163,6 @@ fun AppRoot(
             val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val miniVisible = playback.hasMedia && playback.queue.isNotEmpty() && !filesState.selectMode
 
-            // FAB 显隐：上滑显示、下滑隐藏、静止保持（由文件页滚动方向驱动）
             var fabShown by remember { mutableStateOf(false) }
 
             val openUploadPicker = {
@@ -231,6 +225,7 @@ fun AppRoot(
                                         previewItems = queue
                                         previewIndex = index.coerceIn(queue.indices)
                                         AudioPlaybackManager.playQueue(previewItems, previewIndex)
+                                        screen = Screen.AUDIO
                                     },
                                 )
                             }
@@ -240,7 +235,6 @@ fun AppRoot(
                         }
                     }
 
-                    // 文件页和所有悬浮层共用同一捕获层，列表/网格/选中背景都实时参与模糊。
                     if (tab == 0) {
                         AnimatedVisibility(
                             visible = !filesState.selectMode && fabShown,
@@ -258,7 +252,7 @@ fun AppRoot(
                         }
                     }
 
-                    if (miniVisible) {
+                    if (miniVisible && screen == Screen.MAIN) {
                         val currentFile = playback.queue.firstOrNull { it.fsId == playback.mediaId }
                         val art: Any? = playbackArtwork[playback.mediaId] ?: currentFile?.let(::thumbUrlOf)
                         AudioMiniPlayer(
@@ -283,7 +277,7 @@ fun AppRoot(
                         )
                     }
 
-                    if (!(tab == 0 && filesState.selectMode)) {
+                    if (!(tab == 0 && filesState.selectMode) && screen == Screen.MAIN) {
                         LiquidGlassTabBar(
                             items = buildNavItems(avatarUrl),
                             selectedIndex = tab,
@@ -291,32 +285,48 @@ fun AppRoot(
                             onSelected = { tab = it },
                         )
                     }
+
+                    if (screen == Screen.AUDIO) {
+                        AudioPlayerHost(onDismiss = { screen = Screen.MAIN }) {
+                            AudioPlayerScreen(
+                                files = previewItems,
+                                initialIndex = previewIndex,
+                                onBack = { screen = Screen.MAIN },
+                            )
+                        }
+                    }
+
+                    if (uploadChoiceVisible) {
+                        GlassActionSheet(
+                            backdrop = pageBackdrop,
+                            title = "上传内容",
+                            actions = listOf(
+                                "上传文件" to {
+                                    uploadChoiceVisible = false
+                                    localPickerMode = LocalPickerMode.FILES
+                                    screen = Screen.LOCAL_PICKER
+                                },
+                                "上传文件夹（保留目录树）" to {
+                                    uploadChoiceVisible = false
+                                    localPickerMode = LocalPickerMode.FOLDER
+                                    screen = Screen.LOCAL_PICKER
+                                },
+                            ),
+                            onDismiss = { uploadChoiceVisible = false },
+                        )
+                    }
+
+                    if (filesState.showCreate && screen == Screen.MAIN) {
+                        GlassCreateFolderSheet(
+                            backdrop = pageBackdrop,
+                            onDismiss = { filesVm.closeCreate() },
+                            onCreate = { name -> filesVm.createFolder(name) },
+                        )
+                    }
                 }
             }
         }
     }
-
-
-    if (uploadChoiceVisible) {
-        Ios26ActionSheet(
-            backdrop = LocalPageBackdrop.current,
-            title = "上传内容",
-            actions = listOf(
-                Ios26Action("上传文件") {
-                    uploadChoiceVisible = false
-                    localPickerMode = LocalPickerMode.FILES
-                    screen = Screen.LOCAL_PICKER
-                },
-                Ios26Action("上传文件夹（保留目录树）") {
-                    uploadChoiceVisible = false
-                    localPickerMode = LocalPickerMode.FOLDER
-                    screen = Screen.LOCAL_PICKER
-                },
-            ),
-            onDismiss = { uploadChoiceVisible = false },
-        )
-    }
-
 
     pendingExternalUpload?.let { pending ->
         if (loggedIn) {

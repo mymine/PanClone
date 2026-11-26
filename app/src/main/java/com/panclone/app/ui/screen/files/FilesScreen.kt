@@ -502,23 +502,7 @@ fun FilesScreen(
         }
     } // 外层 Box 结束
 
-    // ===== 弹窗 =====
-    if (state.showCreate) {
-        var name by remember { mutableStateOf("") }
-        Ios26AlertDialog(
-            title = "新建文件夹",
-            confirmText = "创建",
-            onConfirm = { if (name.isNotBlank()) vm.createFolder(name.trim()) },
-            onDismiss = { vm.closeCreate() },
-        ) {
-            androidx.compose.material3.OutlinedTextField(
-                value = name, onValueChange = { name = it },
-                placeholder = { Text("文件夹名称") }, singleLine = true,
-                shape = RoundedCornerShape(Radius.chip),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+    // 新建文件夹弹窗已移到 AppRoot 内嵌真模糊玻璃浮层。
 
     if (deleteTargets.isNotEmpty()) {
         Ios26AlertDialog(
