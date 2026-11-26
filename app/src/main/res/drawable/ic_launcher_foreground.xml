@@ -3,7 +3,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Original cloud-drive mark, kept inside the adaptive-icon safe zone. -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M46,34a11,11 0 0 1 11,11v3h6a4,4 0 0 1 4,4v20a4,4 0 0 1 -4,4h-34a4,4 0 0 1 -4,-4v-20a4,4 0 0 1 4,-4h6v-3a11,11 0 0 1 11,-11zM46,40a5,5 0 0 0 -5,5v3h10v-3a5,5 0 0 0 -5,-5zM46,58a5,5 0 0 0 -2.5,9.33v3.17a2.5,2.5 0 0 0 5,0v-3.17a5,5 0 0 0 -2.5,-9.33z" />
+        android:pathData="M35,76H73C80.7,76 87,69.7 87,62C87,55.2 82,49.5 75.4,48.4C74,37.6 64.7,30 53.8,30C43.5,30 34.7,36.9 32.2,46.8C26.3,48.1 22,53.4 22,60C22,68.8 28.2,76 35,76Z" />
+
+    <!-- The background-colored cutout reads as download/sync without copying a trademark. -->
+    <path
+        android:fillColor="#FF1478F2"
+        android:pathData="M50,42H58V57.5L64.5,51L70.5,57L54,73.5L37.5,57L43.5,51L50,57.5Z" />
 </vector>
