@@ -18,9 +18,9 @@ data class PlayerUiState(
     val url: String = "",
     /** 切画质后要恢复的进度 */
     val resumePositionMs: Long = 0L,
-    /** 当前画质：0=原画(直连)，2160=2K，720/480/360=省流转码 */
+    /** 实际生效的画质（成功档位），用于 UI 真实高亮，不写偏好 */
     val quality: Int = 480,
-    /** 网页支持档位（实测）：0=原画，2160=2K，720/480/360；1080 服务端不认 */
+    /** 网页支持档位（实测）：0=原画，2160=2K，720/480/360 */
     val qualityOptions: List<Int> = listOf(0, 2160, 720, 480, 360),
     /** 画质回落等非阻塞提示 */
     val notice: String = "",
@@ -28,9 +28,8 @@ data class PlayerUiState(
 
 /**
  * 播放页 ViewModel。
- * 原画用 locatedownload 直连；省流用网页版 /api/streaming 的 m3u8。
- * 默认省流 480，保证 mov 等大文件/特殊编码也能播。
- * 会员档（2K/720/原画）失败时自动回落到 480/360，保证非会员正常播放。
+ * 每次打开都从 480P 起播；取链失败自动依次回落（含原画兜底），
+ * 不把上次档位写入偏好，避免影响别的视频。
  */
 class PlayerViewModel : ViewModel() {
     private val app = App.instance
@@ -41,15 +40,19 @@ class PlayerViewModel : ViewModel() {
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
-    fun load(file: PanFile) {
-        currentFile = file
-        loadQuality(_state.value.quality, keepPosition = false)
+    /** 默认档位：每次播放都从 480 开始，不记住上次 */
+    companion object {
+        private const val DEFAULT_QUALITY = 480
     }
 
-    /** 切换画质：保留当前进度。 */
+    fun load(file: PanFile) {
+        currentFile = file
+        loadQuality(DEFAULT_QUALITY, keepPosition = false, fromUser = false)
+    }
+
+    /** 用户手动切档：保留进度；命中失败自动回落，不写偏好。 */
     fun setQuality(quality: Int, currentPositionMs: Long = 0L) {
-        if (quality == _state.value.quality && _state.value.url.isNotBlank()) return
-        loadQuality(quality, keepPosition = true, position = currentPositionMs)
+        loadQuality(quality, keepPosition = true, position = currentPositionMs, fromUser = true)
     }
 
     private suspend fun fetch(file: PanFile, quality: Int): FileRepository.Result<String> =
@@ -65,7 +68,18 @@ class PlayerViewModel : ViewModel() {
         else -> "${q}P"
     }
 
-    private fun loadQuality(quality: Int, keepPosition: Boolean, position: Long = 0L) {
+    /** 失败回落链：所选档 → 省流档 → 原画兜底。始终包含原画，保证能播。 */
+    private fun candidatesFor(quality: Int): List<Int> = buildList {
+        add(quality)
+        when (quality) {
+            DEFAULT_QUALITY -> { add(360); add(0) }
+            360 -> { add(DEFAULT_QUALITY); add(0) }
+            0 -> { add(DEFAULT_QUALITY); add(360) }
+            else -> { add(DEFAULT_QUALITY); add(360); add(0) }
+        }
+    }.distinct()
+
+    private fun loadQuality(quality: Int, keepPosition: Boolean, position: Long = 0L, fromUser: Boolean) {
         val file = currentFile ?: return
         _state.value = _state.value.copy(
             title = file.name,
@@ -73,26 +87,17 @@ class PlayerViewModel : ViewModel() {
             error = "",
             url = "",
             notice = "",
-            quality = quality,
             resumePositionMs = if (keepPosition) position else 0L,
         )
         viewModelScope.launch {
-            // 依次尝试：所选档 → 480 → 360；会员档/大文件失败时保证仍有可播流。
-            val candidates = when (quality) {
-                360 -> listOf(360, 480)
-                480 -> listOf(480, 360)
-                else -> listOf(quality, 480, 360)
-            }
             var lastError = ""
             var chosen: Pair<String, Int>? = null
             var notice = ""
-            for ((index, q) in candidates.withIndex()) {
+            for ((index, q) in candidatesFor(quality).withIndex()) {
                 when (val r = fetch(file, q)) {
                     is FileRepository.Result.Ok -> {
                         chosen = r.data to q
-                        if (index > 0) {
-                            notice = "${label(quality)}不可用，已切换到${label(q)}"
-                        }
+                        if (index > 0) notice = "${label(quality)}不可用，已切换到${label(q)}"
                         break
                     }
                     is FileRepository.Result.Err -> lastError = r.message
@@ -102,11 +107,16 @@ class PlayerViewModel : ViewModel() {
                 _state.value = _state.value.copy(
                     preparing = false,
                     url = chosen.first,
-                    quality = chosen.second,
+                    quality = chosen.second,  // 真实生效档位，UI 据此高亮
                     notice = notice,
                 )
             } else {
-                _state.value = _state.value.copy(preparing = false, error = lastError)
+                // 全失败：保留当前档位标记，仅显示错误；错误界面仍可操作切档重试
+                _state.value = _state.value.copy(
+                    preparing = false,
+                    error = lastError.ifBlank { "无法播放该视频" },
+                    notice = if (fromUser) "" else "已尝试全部画质均失败，可点下方画质重试",
+                )
             }
         }
     }

@@ -60,9 +60,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.util.formatDuration
 
-/**
- * 在线视频播放：ExoPlayer + 液态玻璃风格控制层。
- */
+private val VipGold = Color(0xFFFFC94A)
+
+/** 在线视频播放：ExoPlayer + 液态玻璃风格控制层。 */
 @Composable
 fun PlayerScreen(
     file: PanFile?,
@@ -78,34 +78,6 @@ fun PlayerScreen(
 
     LaunchedEffect(file) { file?.let { vm.load(it) } }
 
-    // 直链就绪前不创建播放器
-    if (state.url.isBlank()) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            if (state.error.isNotBlank()) {
-                Text(state.error, color = Color.White, modifier = Modifier.padding(32.dp))
-            } else {
-                CircularProgressIndicator(color = Color.White)
-            }
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(8.dp),
-            ) {
-                Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
-            }
-        }
-        return
-    }
-
-    val player = remember(state.url) {
-        ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(state.url))
-            playWhenReady = true
-            prepare()
-        }
-    }
     var isPlaying by remember { mutableStateOf(true) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
@@ -115,16 +87,23 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var lockedLandscape by remember { mutableStateOf(false) }
 
-    // 切画质/重建后恢复进度与倍速（必须在 speed 声明之后）
+    // 播放器：有 url 才创建；url 变化（切档/重试/失败）自动释放重建。
+    val player = remember(state.url) {
+        if (state.url.isBlank()) null else ExoPlayer.Builder(ctx).build().apply {
+            setMediaItem(MediaItem.fromUri(state.url))
+            playWhenReady = true
+            prepare()
+        }
+    }
+
     LaunchedEffect(player, state.resumePositionMs, speed) {
+        if (player == null) return@LaunchedEffect
         if (state.resumePositionMs > 0 && player.duration > 0) {
             player.seekTo(state.resumePositionMs.coerceAtMost(player.duration))
         }
         player.setPlaybackSpeed(speed)
     }
 
-    // 返回键与顶部返回始终是正常退出，绝不进入画中画；
-    // 只有按 Home 离开任务时才由系统自动进入画中画。
     BackHandler {
         if (pipMode) return@BackHandler
         onBack()
@@ -136,15 +115,12 @@ fun PlayerScreen(
         }
     }
 
-    // 进度轮询
     LaunchedEffect(player) {
-        while (true) {
+        while (player != null) {
             position = player.currentPosition
             duration = player.duration.coerceAtLeast(0)
             isPlaying = player.isPlaying
-            if (!dragging) {
-                sliderPos = if (duration > 0) position.toFloat() / duration else 0f
-            }
+            if (!dragging) sliderPos = if (duration > 0) position.toFloat() / duration else 0f
             vm.rememberProgress(position, duration)
             kotlinx.coroutines.delay(500)
         }
@@ -152,8 +128,7 @@ fun PlayerScreen(
 
     DisposableEffect(player) {
         onDispose {
-            vm.saveProgress(position, duration)
-            player.release()
+            player?.release()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 activity?.setPictureInPictureParams(videoPipParams(autoEnter = false))
             }
@@ -162,30 +137,27 @@ fun PlayerScreen(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { c ->
-                PlayerView(c).apply {
-                    this.player = player
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                }
-            },
-        )
-
-        // 点击切换控制层
-        Box(
-            Modifier.fillMaxSize().clickable {
-                if (!pipMode) controlsVisible = !controlsVisible
-            },
-        )
+        if (player != null) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { c ->
+                    PlayerView(c).apply {
+                        this.player = player
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    }
+                },
+            )
+            // 点击切换控制层
+            Box(Modifier.fillMaxSize().clickable { if (!pipMode) controlsVisible = !controlsVisible })
+        }
 
         if (state.preparing) {
             CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
         }
         if (state.error.isNotBlank()) {
             Text(
-                state.error,
+                state.error + "\n点击下方画质可重试",
                 color = Color.White,
                 modifier = Modifier.align(Alignment.Center).padding(32.dp),
             )
@@ -193,7 +165,7 @@ fun PlayerScreen(
         if (state.notice.isNotBlank()) {
             Text(
                 state.notice,
-                color = Color(0xFFFFD54F),
+                color = VipGold,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -207,14 +179,13 @@ fun PlayerScreen(
         }
 
         if (controlsVisible && !pipMode) {
-            // 顶部栏
+            // 顶部栏（错误态也显示返回）
             Row(
                 Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
@@ -227,17 +198,19 @@ fun PlayerScreen(
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = {
-                    lockedLandscape = !lockedLandscape
-                    (ctx as? Activity)?.requestedOrientation =
-                        if (lockedLandscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                        else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                }) {
-                    Icon(Icons.Default.Fullscreen, "横屏", tint = Color.White)
+                if (player != null) {
+                    IconButton(onClick = {
+                        lockedLandscape = !lockedLandscape
+                        (ctx as? Activity)?.requestedOrientation =
+                            if (lockedLandscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }) {
+                        Icon(Icons.Default.Fullscreen, "横屏", tint = Color.White)
+                    }
                 }
             }
 
-            // 底部控制条
+            // 底部控制条（错误态也显示画质按钮，可点重试）
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -247,49 +220,54 @@ fun PlayerScreen(
                     .background(Color(0xCC1C1C1E))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(formatDuration(position), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                    Slider(
-                        value = sliderPos,
-                        onValueChange = { v -> sliderPos = v; dragging = true },
-                        onValueChangeFinished = {
-                            dragging = false
-                            player.seekTo((sliderPos * duration).toLong())
-                        },
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    )
-                    Text(formatDuration(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = {
-                        if (isPlaying) player.pause() else player.play()
-                    }) {
-                        Icon(
-                            if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            "播放/暂停",
-                            tint = Color.White,
-                            modifier = Modifier.size(32.dp),
-                        )
-                    }
+                if (player != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        listOf(0.5f, 1f, 1.5f, 2f).forEach { sp ->
-                            Text(
-                                "${sp}x",
-                                color = if (speed == sp) colors.accent else Color.White.copy(alpha = 0.7f),
-                                fontWeight = if (speed == sp) FontWeight.Bold else FontWeight.Normal,
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier
-                                    .clickable { speed = sp; player.setPlaybackSpeed(sp) }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                        Text(formatDuration(position), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                        Slider(
+                            value = sliderPos,
+                            onValueChange = { v -> sliderPos = v; dragging = true },
+                            onValueChangeFinished = {
+                                dragging = false
+                                player.seekTo((sliderPos * duration).toLong())
+                            },
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        )
+                        Text(formatDuration(duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = {
+                            if (isPlaying) player.pause() else player.play()
+                        }) {
+                            Icon(
+                                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                "播放/暂停",
+                                tint = Color.White,
+                                modifier = Modifier.size(32.dp),
                             )
                         }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            listOf(0.5f, 1f, 1.5f, 2f).forEach { sp ->
+                                Text(
+                                    "${sp}x",
+                                    color = if (speed == sp) colors.accent else Color.White.copy(alpha = 0.7f),
+                                    fontWeight = if (speed == sp) FontWeight.Bold else FontWeight.Normal,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier
+                                        .clickable { speed = sp; player.setPlaybackSpeed(sp) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
                     }
+                } else {
+                    Text("正在准备播放…", color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelMedium)
                 }
-                // 分辨率单独一行，放在倍速下方，避免被遮挡、方便点选
+                // 画质单独一行，倍速下方；高亮真实生效档；VIP 档金色
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -299,19 +277,26 @@ fun PlayerScreen(
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(end = 6.dp))
                     state.qualityOptions.forEach { q ->
+                        val active = state.quality == q
+                        val isVip = q == 2160 || q == 720
                         val label = when (q) { 0 -> "原画"; 2160 -> "2K"; else -> "${q}P" }
+                        // 只有当前正在播放的 VIP 档才显示金色；未播放的一律普通白色
+                        val color = when {
+                            active && isVip -> VipGold
+                            active -> colors.accent
+                            else -> Color.White.copy(alpha = 0.7f)
+                        }
                         Text(
                             label,
-                            color = if (state.quality == q) colors.accent else Color.White.copy(alpha = 0.7f),
-                            fontWeight = if (state.quality == q) FontWeight.Bold else FontWeight.Normal,
+                            color = color,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier
-                                .clickable { vm.setQuality(q, player.currentPosition) }
+                                .clickable { vm.setQuality(q, player?.currentPosition ?: 0L) }
                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                         )
                     }
                 }
-                Spacer(Modifier.width(1.dp))
             }
         }
     }
@@ -327,4 +312,3 @@ private fun videoPipParams(autoEnter: Boolean): PictureInPictureParams =
             }
         }
         .build()
-
