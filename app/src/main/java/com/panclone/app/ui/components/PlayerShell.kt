@@ -1,7 +1,9 @@
 package com.panclone.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,7 +51,7 @@ fun PlayerShell(
     val touchSlop = LocalViewConfiguration.current.touchSlop
     var parentHeightPx by remember { mutableFloatStateOf(0f) }
     var parentWidthPx by remember { mutableFloatStateOf(0f) }
-    var skipFirstDelta by remember { mutableFloatStateOf(false) }
+    var skipFirstDelta by remember { mutableStateOf(false) }
 
     val miniHeightPx = with(density) { miniPlayerHeight.toPx() }
     val bottomInsetPx = with(density) { bottomInset.toPx() }
@@ -90,42 +92,30 @@ fun PlayerShell(
                 }
                 .pointerInput(Unit) {
                     var totalX = 0f
-                    var totalY = 0f
-                    var decided = false
-                    var horizontal = false
-                    androidx.compose.foundation.gestures.detectDragGestures(
+                    detectHorizontalDragGestures(
+                        onDragStart = { totalX = 0f },
+                        onHorizontalDrag = { _, dragAmount ->
+                            if (transition.progress < 0.02f) totalX += dragAmount
+                        },
+                        onDragEnd = {
+                            if (abs(totalX) > 150f) onDismiss()
+                        },
+                    )
+                    detectVerticalDragGestures(
                         onDragStart = {
-                            totalX = 0f; totalY = 0f; decided = false
-                            horizontal = false
+                            transition.startDrag()
                             skipFirstDelta = true
                         },
-                        onDrag = { change, drag ->
-                            change.consume()
-                            var dy = drag.y
+                        onVerticalDrag = { _, amount ->
+                            var dy = amount
                             if (skipFirstDelta) {
                                 skipFirstDelta = false
                                 dy = if (dy > 0f) (dy - touchSlop).coerceAtLeast(0f)
                                 else (dy + touchSlop).coerceAtMost(0f)
                             }
-                            totalX += drag.x
-                            totalY += dy
-                            if (!decided && (abs(totalX) > touchSlop || abs(totalY) > touchSlop)) {
-                                decided = true
-                                horizontal = abs(totalX) > abs(totalY)
-                                if (!horizontal) transition.startDrag()
-                            }
-                            if (decided && horizontal) {
-                                // 横向滑动只用于移除，视觉交给 miniContent 自身不需要位移。
-                            } else if (decided) {
-                                transition.dragBy(dy)
-                            }
+                            transition.dragBy(dy)
                         },
                         onDragEnd = {
-                            if (!decided) return@detectDragGestures
-                            if (horizontal) {
-                                if (abs(totalX) > 150f) onDismiss()
-                                return@detectDragGestures
-                            }
                             val expand = transition.dragOffsetY >= anchorPx * 0.22f
                             transition.endDrag(expand)
                             if (expand) onExpandRequest()
