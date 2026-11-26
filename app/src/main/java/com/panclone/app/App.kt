@@ -1,6 +1,7 @@
 package com.panclone.app
 
 import android.app.Application
+import com.panclone.app.data.DeepLinkManager
 import com.panclone.app.data.TransferManager
 import com.panclone.app.data.net.PanApi
 import com.panclone.app.data.store.SessionStore
@@ -16,12 +17,16 @@ class App : Application() {
         private set
     lateinit var transfers: TransferManager
         private set
+    lateinit var deepLinks: DeepLinkManager
+        private set
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         session = SessionStore(this)
         api = PanApi { session.cookie }
+        deepLinks = DeepLinkManager()
+        com.panclone.app.player.AudioPlaybackManager.initialize(this)
         transfers = TransferManager(
             context = this,
             api = api,

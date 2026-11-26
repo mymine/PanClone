@@ -88,6 +88,30 @@ class TransferManager(
         return task
     }
 
+    fun addDirectDownload(
+        name: String,
+        url: String,
+        size: Long,
+        localDir: File,
+        thumb: String = "",
+    ): TransferTask {
+        val dir = if (localDir.exists() || localDir.mkdirs()) localDir
+        else File(context.filesDir, "downloads").apply { mkdirs() }
+        val task = TransferTask(
+            id = UUID.randomUUID().toString(),
+            kind = TransferKind.DOWNLOAD,
+            name = name,
+            remotePath = "share://$name",
+            localPath = uniqueFile(dir, name).absolutePath,
+            size = size,
+            thumb = thumb,
+            directUrl = url,
+        )
+        _tasks.value = _tasks.value + task
+        persist()
+        return task
+    }
+
     fun addUpload(localFile: File, remoteDir: String): TransferTask {
         val remote = if (remoteDir.endsWith("/")) remoteDir else "$remoteDir/"
         val task = TransferTask(
@@ -164,7 +188,7 @@ class TransferManager(
 
         // locatedownload 实测对任意大小文件均可用（3.4GB 验证通过，Range 任意位置 206），
         // 官方「300MB 以内」只是网页 UI 提示，接口不受限；/api/download 的 dlink 有服务端缓存过期坑，弃用。
-        val url = api.locatedownload(task.remotePath)
+        val url = task.directUrl.ifBlank { api.locatedownload(task.remotePath) }
         if (url.isBlank()) throw IllegalStateException("获取直链失败，可能登录已失效")
         downloadChunked(taskId, task, url, part, startPos, total)
 
@@ -248,7 +272,7 @@ class TransferManager(
                         delay(900)
                         res = fetch(res.off, span, urlRef.get())
                         if (res.data == null) {
-                            val fresh = api.locatedownload(task.remotePath)
+                            val fresh = if (task.directUrl.isBlank()) api.locatedownload(task.remotePath) else ""
                             if (fresh.isNotBlank()) urlRef.set(fresh)
                             res = fetch(res.off, span, urlRef.get())
                         }

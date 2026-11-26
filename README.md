@@ -75,6 +75,23 @@
 
 下载完成的 APK 通过 `FileProvider` 生成只读 URI，显式授予系统安装器读取权限，并在 Android 8 及以上检查“安装未知应用”授权。Release 使用递增的 `versionCode`，可作为上一版本的更新安装。
 
+
+### 后台音频与迷你播放器
+
+音频播放由 `MediaSessionService` 和单例 `MediaController` 驱动，支持自动下一曲、后台播放、系统媒体通知、锁屏控制和主界面悬浮迷你播放器。迷你播放器复用悬浮底栏的 `vibrancy + blur + lens` 参数，但不修改原底栏源码。音频内嵌封面保存到应用缓存目录，后续播放不再重复联网提取；播放中的封面使用 `NowPlayingAlbumArtShape.Waved` 并仅在播放时缓慢旋转。后台进度轮询在播放时为 1 秒、暂停时为 5 秒，以降低耗电。
+
+### 视频画中画
+
+视频页面使用 Android 原生 Picture-in-Picture。Android 12 及以上在播放中按 Home 自动进入画中画，点击返回也会优先进入画中画继续播放；进入画中画后自动隐藏 Compose 控制层。
+
+### 分享深链
+
+应用注册 `pan.baidu.com`、`yun.baidu.com`、`eyun.baidu.com` 和 `bdnetdisk://` 深链，并识别其他应用通过 `ACTION_SEND text/plain` 分享的百度网盘链接。分享页支持目录浏览、多选、选择目标路径转存，以及取得分享直链后加入下载队列。实现参考未加密 123 网盘 PanNative 的深链、`share/verify`、`share/list`、`share/transfer` 和分享下载流程，并针对本项目数据模型重新实现。
+
+### 图片文件操作
+
+图片预览底部常驻实时模糊操作栏，一级提供下载、分享、删除和更多；二级提供复制、移动、内联重命名和文件详细。文件页与图片预览的重命名都直接覆盖原操作栏显示输入框，不再打开单独重命名弹窗。
+
 ### 网络与登录态
 
 客户端通过 OkHttp 请求网盘接口。登录 Cookie 使用 `EncryptedSharedPreferences` 保存。任何 Cookie 都等同于账号访问凭据，请只在可信、自行审核的构建中使用，不要上传日志、截图或配置文件中的登录信息。

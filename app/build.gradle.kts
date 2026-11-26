@@ -22,8 +22,8 @@ android {
         applicationId = "com.panclone.app"
         minSdk = 31
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.1"
+        versionCode = 4
+        versionName = "1.1.0"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -91,6 +91,7 @@ dependencies {
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.session)
 
     implementation(libs.ui.backdrop)
     implementation(libs.ui.shapes)

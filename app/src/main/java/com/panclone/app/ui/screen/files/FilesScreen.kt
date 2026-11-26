@@ -62,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import coil3.compose.AsyncImage
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -430,6 +432,14 @@ fun FilesScreen(
                     onDelete = { deleteTargets = state.selectedFiles },
                     onShare = { vm.openShare(state.selectedFiles) },
                     onRename = { state.selectedFiles.singleOrNull()?.let { renameTarget = it } },
+                    renameFile = renameTarget,
+                    onRenameCancel = { renameTarget = null },
+                    onRenameConfirm = { file, name ->
+                        if (name.isNotBlank()) {
+                            vm.rename(file, name.trim())
+                            renameTarget = null
+                        }
+                    },
                     onCopy = { vm.openDirPicker(true, state.selectedFiles) },
                     onMove = { vm.openDirPicker(false, state.selectedFiles) },
                     onDetail = { state.selectedFiles.singleOrNull()?.let { vm.openDetail(it) } },
@@ -475,21 +485,6 @@ fun FilesScreen(
             androidx.compose.material3.OutlinedTextField(
                 value = name, onValueChange = { name = it },
                 placeholder = { Text("文件夹名称") }, singleLine = true,
-                shape = RoundedCornerShape(Radius.chip),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-
-    renameTarget?.let { f ->
-        var name by remember(f) { mutableStateOf(f.name) }
-        Ios26AlertDialog(
-            title = "重命名", confirmText = "确定",
-            onConfirm = { if (name.isNotBlank()) { vm.rename(f, name.trim()); renameTarget = null } },
-            onDismiss = { renameTarget = null },
-        ) {
-            androidx.compose.material3.OutlinedTextField(
-                value = name, onValueChange = { name = it }, singleLine = true,
                 shape = RoundedCornerShape(Radius.chip),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -734,10 +729,14 @@ private fun FileRow(
             .clip(shape)
             .background(
                 when {
+                    highlighted -> colors.danger.copy(alpha = 0.18f)
                     selected -> colors.accent.copy(alpha = 0.12f)
                     pressed -> colors.press
                     else -> Color.Transparent
                 },
+            )
+            .then(
+                if (highlighted) Modifier.border(2.dp, colors.danger, shape) else Modifier,
             )
             .combinedClickable(
                 interactionSource = interaction,
@@ -812,7 +811,17 @@ private fun FileGridCell(
         Modifier
             .padding(6.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+            .background(
+                when {
+                    highlighted -> colors.danger.copy(alpha = 0.18f)
+                    selected -> colors.accent.copy(alpha = 0.14f)
+                    else -> Color.Transparent
+                },
+            )
+            .then(
+                if (highlighted) Modifier.border(2.dp, colors.danger, RoundedCornerShape(14.dp))
+                else Modifier,
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -959,6 +968,9 @@ private fun SelectToolbar(
     onDelete: () -> Unit,
     onShare: () -> Unit,
     onRename: () -> Unit,
+    renameFile: PanFile?,
+    onRenameCancel: () -> Unit,
+    onRenameConfirm: (PanFile, String) -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
     onDetail: () -> Unit,
@@ -966,6 +978,11 @@ private fun SelectToolbar(
     backdrop: Backdrop,
 ) {
     val single = count == 1
+    var renameText by remember(renameFile?.fsId) { mutableStateOf(renameFile?.name.orEmpty()) }
+    val renameFocus = remember(renameFile?.fsId) { FocusRequester() }
+    LaunchedEffect(renameFile?.fsId) {
+        if (renameFile != null) runCatching { renameFocus.requestFocus() }
+    }
     val actions = buildList {
         add(SelectAction("下载", com.panclone.app.R.drawable.act_download, onClick = onDownload))
         add(SelectAction("分享", com.panclone.app.R.drawable.act_share, onClick = onShare))
@@ -990,10 +1007,57 @@ private fun SelectToolbar(
                 .navigationBarsPadding()
                 .padding(vertical = 8.dp),
         ) {
-            actions.chunked(5).forEach { rowActions ->
-                Row(Modifier.fillMaxWidth()) {
-                    rowActions.forEach { action -> BarAction(action) }
-                    repeat(5 - rowActions.size) { Spacer(Modifier.weight(1f)) }
+            if (renameFile != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(iconResFor(renameFile)),
+                        contentDescription = null,
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(30.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = renameText,
+                        onValueChange = { renameText = it },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.cardBackground.copy(alpha = 0.72f))
+                            .focusRequester(renameFocus)
+                            .padding(horizontal = 12.dp)
+                            .wrapContentHeight(Alignment.CenterVertically),
+                    )
+                    Text(
+                        "取消",
+                        color = colors.textSecondary,
+                        modifier = Modifier.clickable(onClick = onRenameCancel).padding(10.dp),
+                    )
+                    Text(
+                        "确定",
+                        color = colors.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable { onRenameConfirm(renameFile, renameText) }
+                            .padding(10.dp),
+                    )
+                }
+            } else {
+                actions.chunked(5).forEach { rowActions ->
+                    Row(Modifier.fillMaxWidth()) {
+                        rowActions.forEach { action -> BarAction(action) }
+                        repeat(5 - rowActions.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }

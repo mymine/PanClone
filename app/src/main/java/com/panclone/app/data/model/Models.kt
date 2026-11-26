@@ -112,6 +112,7 @@ data class TransferTask(
     val localPath: String,
     val size: Long = 0,
     val thumb: String = "",
+    val directUrl: String = "",
     val done: Long = 0,
     /** 完成时间（秒），已完成组内按此倒序 */
     val doneAt: Long = 0,

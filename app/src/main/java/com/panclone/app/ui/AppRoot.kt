@@ -10,10 +10,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -30,18 +35,23 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.panclone.app.App
+import com.panclone.app.player.AudioPlaybackManager
+import com.panclone.app.data.ShareLinkRequest
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
+import com.panclone.app.ui.components.AudioMiniPlayer
 import com.panclone.app.ui.components.FloatingActionFab
 import com.panclone.app.ui.components.LiquidGlassTabBar
 import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
 import com.panclone.app.ui.screen.files.FilesViewModel
+import com.panclone.app.ui.screen.files.thumbUrlOf
 import com.panclone.app.ui.screen.login.LoginScreen
 import com.panclone.app.ui.screen.player.AudioPlayerScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
 import com.panclone.app.ui.screen.preview.PreviewScreen
 import com.panclone.app.ui.screen.settings.SettingsScreen
+import com.panclone.app.ui.screen.sharelink.ShareLinkScreen
 import com.panclone.app.ui.screen.transfer.TransferScreen
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.ui.theme.LocalPageBackdrop
@@ -49,7 +59,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO }
+private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO, SHARE_LINK }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
@@ -87,12 +97,24 @@ fun AppRoot(
     var current by remember { mutableStateOf<PanFile?>(null) }
     var previewItems by remember { mutableStateOf<List<PanFile>>(emptyList()) }
     var previewIndex by remember { mutableIntStateOf(0) }
+    var activeShareLink by remember { mutableStateOf<ShareLinkRequest?>(null) }
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
     val avatarUrl by session.avatarUrlFlow.collectAsState()
+    val playback by AudioPlaybackManager.state.collectAsState()
+    val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
+    val pendingShareLink by App.instance.deepLinks.pending.collectAsState()
+
+    LaunchedEffect(pendingShareLink, loggedIn) {
+        if (loggedIn && pendingShareLink != null) {
+            activeShareLink = pendingShareLink
+            screen = Screen.SHARE_LINK
+            App.instance.deepLinks.consume()
+        }
+    }
 
     BackHandler(
-        enabled = screen == Screen.PLAYER || screen == Screen.PREVIEW || screen == Screen.AUDIO,
+        enabled = screen == Screen.PREVIEW || screen == Screen.AUDIO,
     ) {
         screen = Screen.MAIN
     }
@@ -110,12 +132,28 @@ fun AppRoot(
             initialIndex = previewIndex,
             onBack = { screen = Screen.MAIN },
         )
+        Screen.SHARE_LINK -> {
+            val request = activeShareLink
+            if (request != null) {
+                ShareLinkScreen(
+                    request = request,
+                    onBack = {
+                        activeShareLink = null
+                        screen = Screen.MAIN
+                    },
+                )
+            } else {
+                LaunchedEffect(Unit) { screen = Screen.MAIN }
+            }
+        }
 
         Screen.MAIN -> {
             val stateHolder = rememberSaveableStateHolder()
             val pageBackdrop = rememberLayerBackdrop()
             val filesVm: FilesViewModel = viewModel()
             val filesState by filesVm.state.collectAsState()
+            val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val miniVisible = playback.hasMedia && playback.queue.isNotEmpty() && !filesState.selectMode
 
             // FAB 显隐：上滑显示、下滑隐藏、静止保持（由文件页滚动方向驱动）
             var fabShown by remember { mutableStateOf(false) }
@@ -168,6 +206,7 @@ fun AppRoot(
                                                 !it.isDirectory && it.name.substringAfterLast('.', "").lowercase() in AUDIO_EXTS
                                             }
                                             previewIndex = previewItems.indexOfFirst { it.fsId == file.fsId }.coerceAtLeast(0)
+                                            AudioPlaybackManager.playQueue(previewItems, previewIndex)
                                             screen = Screen.AUDIO
                                         }
                                     }
@@ -191,7 +230,7 @@ fun AppRoot(
                             exit = fadeOut(),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(end = 16.dp, bottom = 110.dp),
+                                .padding(end = 16.dp, bottom = if (miniVisible) 180.dp else 110.dp),
                         ) {
                             FloatingActionFab(
                                 backdrop = pageBackdrop,
@@ -199,6 +238,29 @@ fun AppRoot(
                                 onCreateFolder = { filesVm.openCreate() },
                             )
                         }
+                    }
+
+                    if (miniVisible) {
+                        val currentFile = playback.queue.firstOrNull { it.fsId == playback.mediaId }
+                        val art: Any? = playbackArtwork[playback.mediaId] ?: currentFile?.let(::thumbUrlOf)
+                        AudioMiniPlayer(
+                            title = currentFile?.name ?: playback.title,
+                            artwork = art,
+                            progress = if (playback.durationMs > 0) {
+                                playback.positionMs.toFloat() / playback.durationMs
+                            } else 0f,
+                            isPlaying = playback.isPlaying,
+                            backdrop = pageBackdrop,
+                            onOpen = {
+                                previewItems = playback.queue
+                                previewIndex = playback.index.coerceIn(playback.queue.indices)
+                                screen = Screen.AUDIO
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth(0.92f)
+                                .padding(bottom = navBarInset + 82.dp),
+                        )
                     }
 
                     if (!(tab == 0 && filesState.selectMode)) {

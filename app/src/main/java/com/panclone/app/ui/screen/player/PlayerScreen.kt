@@ -1,7 +1,11 @@
 package com.panclone.app.ui.screen.player
 
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.pm.ActivityInfo
+import android.os.Build
+import android.util.Rational
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
@@ -50,7 +54,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.panclone.app.MainActivity
 import com.panclone.app.data.model.PanFile
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.util.formatDuration
 
@@ -66,6 +72,9 @@ fun PlayerScreen(
     val state by vm.state.collectAsState()
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
+    val activity = ctx as? MainActivity
+    val pipFlow = remember(activity) { activity?.pipMode ?: MutableStateFlow(false) }
+    val pipMode by pipFlow.collectAsState()
 
     LaunchedEffect(file) { file?.let { vm.load(it) } }
 
@@ -108,6 +117,23 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var lockedLandscape by remember { mutableStateOf(false) }
 
+    fun leavePlayer() {
+        if (player.isPlaying && activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            controlsVisible = false
+            activity.enterPictureInPictureMode(videoPipParams(autoEnter = true))
+        } else {
+            onBack()
+        }
+    }
+
+    BackHandler { leavePlayer() }
+
+    LaunchedEffect(isPlaying, activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            activity?.setPictureInPictureParams(videoPipParams(autoEnter = isPlaying))
+        }
+    }
+
     // 进度轮询
     LaunchedEffect(Unit) {
         while (true) {
@@ -126,6 +152,9 @@ fun PlayerScreen(
         onDispose {
             vm.saveProgress(position, duration)
             player.release()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                activity?.setPictureInPictureParams(videoPipParams(autoEnter = false))
+            }
             (ctx as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
@@ -144,7 +173,9 @@ fun PlayerScreen(
 
         // 点击切换控制层
         Box(
-            Modifier.fillMaxSize().clickable { controlsVisible = !controlsVisible },
+            Modifier.fillMaxSize().clickable {
+                if (!pipMode) controlsVisible = !controlsVisible
+            },
         )
 
         if (state.preparing) {
@@ -158,7 +189,7 @@ fun PlayerScreen(
             )
         }
 
-        if (controlsVisible) {
+        if (controlsVisible && !pipMode) {
             // 顶部栏
             Row(
                 Modifier
@@ -169,7 +200,7 @@ fun PlayerScreen(
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { onBack() }) {
+                IconButton(onClick = { leavePlayer() }) {
                     Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
                 }
                 Text(
@@ -249,3 +280,15 @@ fun PlayerScreen(
         }
     }
 }
+
+private fun videoPipParams(autoEnter: Boolean): PictureInPictureParams =
+    PictureInPictureParams.Builder()
+        .setAspectRatio(Rational(16, 9))
+        .apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setAutoEnterEnabled(autoEnter)
+                setSeamlessResizeEnabled(true)
+            }
+        }
+        .build()
+
