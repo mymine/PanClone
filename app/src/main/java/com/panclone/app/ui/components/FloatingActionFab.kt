@@ -128,7 +128,6 @@ fun FloatingActionFab(
                     },
                     onDrawSurface = { drawRect(container) },
                 )
-                .clip(RoundedCornerShape(12.dp))
                 .clickable(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null,
@@ -154,7 +153,7 @@ private fun PanelAction(text: String, icon: ImageVector, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(if (pressed) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+            .background(if (pressed) colors.press else Color.Transparent)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

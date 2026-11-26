@@ -228,7 +228,6 @@ private fun SettingRow(
         Modifier
             .fillMaxWidth()
             .background(if (pressed) colors.press else Color.Transparent)
-            .clip(RoundedCornerShape(12.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = null,

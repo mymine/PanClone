@@ -82,7 +82,6 @@ private fun GlassSheetFrame(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.34f * alpha))
-                .clip(RoundedCornerShape(12.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
