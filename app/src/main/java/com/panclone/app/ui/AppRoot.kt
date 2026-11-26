@@ -113,6 +113,8 @@ fun AppRoot(
     val avatarUrl by session.avatarUrlFlow.collectAsState()
     val playback by AudioPlaybackManager.state.collectAsState()
     val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
+    val pendingShareLink by App.instance.deepLinks.pending.collectAsState()
+    val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
     BackHandler(
         enabled = screen == Screen.PREVIEW || screen == Screen.AUDIO,
     ) {
