@@ -1,6 +1,17 @@
 package com.panclone.app.ui.screen.music
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.border
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.foundation.gestures.NestedScrollSource
+import androidx.compose.foundation.gestures.NestedScrollConnection
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,30 +75,46 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val cacheFile = remember { java.io.File(context.filesDir, "music_cache.txt") }
 
-    LaunchedEffect(Unit) {
-        // 先读本地缓存秒开，再后台刷新。
-        if (files.isEmpty()) {
-            runCatching {
-                cacheFile.readLines()
-                    .filter { it.contains('\t') }
-                    .map { line ->
-                        val p = line.split('\t')
-                        PanFile(
-                            fsId = p[0].toLong(),
-                            path = p[1],
-                            name = p[2],
-                            size = p.getOrNull(3)?.toLongOrNull() ?: 0L,
-                            mtime = p.getOrNull(4)?.toLongOrNull() ?: 0L,
-                            isDir = 0,
-                        )
-                    }
-            }.onSuccess { if (it.isNotEmpty()) { files = it; loading = false } }
+    var refreshing by remember { mutableStateOf(false) }
+    var pullOffset by remember { mutableFloatStateOf(0f) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    // 触发一次“加载/重扫”：0=启动，>0=下拉刷新次数。
+    var scanTick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(scanTick) {
+        if (scanTick == 0) {
+            // 有缓存就直接用，绝不自动回源。
+            val cached = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    cacheFile.readLines()
+                        .filter { it.contains('\t') }
+                        .map { line ->
+                            val p = line.split('\t')
+                            PanFile(
+                                fsId = p[0].toLong(),
+                                path = p[1],
+                                name = p[2],
+                                size = p.getOrNull(3)?.toLongOrNull() ?: 0L,
+                                mtime = p.getOrNull(4)?.toLongOrNull() ?: 0L,
+                                isDir = 0,
+                            )
+                        }
+                }.getOrDefault(emptyList())
+            }
+            if (cached.isNotEmpty()) {
+                files = cached
+                loading = false
+                return@LaunchedEffect
+            }
         }
+
+        // 无缓存或手动下拉：后台全盘搜索一次并写缓存。
+        refreshing = true
         error = ""
         val repo = FileRepository(App.instance.api)
-        // 与文件页搜索同源：/api/search 带 recursion=1 能覆盖整盘，
-        // 而逐目录 /api/list 会漏掉深层目录里的音频。
         val hits = linkedMapOf<Long, PanFile>()
+        // /api/search 带 recursion=1，能覆盖深层目录；逐目录 /api/list 会漏。
         for (keyword in AUDIO_KEYWORDS) {
             when (val r = repo.search(keyword, "/")) {
                 is FileRepository.Result.Ok -> r.data.forEach { item ->
@@ -98,8 +125,7 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
             }
         }
         val sorted = hits.values.sortedBy { it.name.lowercase() }
-        if (sorted.isNotEmpty()) {
-            files = sorted
+        withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 cacheFile.writeText(
                     sorted.joinToString("\n") {
@@ -108,10 +134,49 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                 )
             }
         }
+        files = sorted
         loading = false
+        refreshing = false
+        pullOffset = 0f
     }
 
-    Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(colors.pageBackground)
+            .nestedScroll(
+                object : NestedScrollConnection {
+                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                        if (available.y < 0 && pullOffset > 0f) {
+                            val consumed = maxOf(available.y, -pullOffset)
+                            pullOffset += consumed
+                            return Offset(0f, consumed)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                        if (available.y > 0f && !listState.canScrollBackward) {
+                            pullOffset = (pullOffset + available.y * 0.5f).coerceIn(0f, PULL_MAX)
+                            return Offset(0f, available.y)
+                        }
+                        return Offset.Zero
+                    }
+
+                    override suspend fun onPreFling(available: Velocity): Velocity {
+                        if (pullOffset > PULL_TRIGGER && !refreshing) {
+                            refreshing = true
+                            pullOffset = PULL_HOLD
+                            scanTick++
+                        } else if (!refreshing) {
+                            pullOffset = 0f
+                            refreshing = false
+                        }
+                        return Velocity.Zero
+                    }
+                },
+            ),
+    ) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)) {
                 Text("音乐", color = colors.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -121,6 +186,51 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                 )
+            }
+
+            if (pullOffset > 0f || refreshing) {
+                val progress = (pullOffset / PULL_TRIGGER).coerceIn(0f, 1f)
+                val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "musicPull")
+                val angle by spin.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                        animation = androidx.compose.animation.core.tween(
+                            900,
+                            easing = androidx.compose.animation.core.LinearEasing,
+                        ),
+                        repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
+                    ),
+                    label = "musicPullAngle",
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(colors.cardBackground)
+                            .border(0.7.dp, colors.separator, androidx.compose.foundation.shape.CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (refreshing) Icons.Default.Refresh else Icons.Default.ArrowDownward,
+                            contentDescription = if (refreshing) "正在刷新" else "下拉刷新",
+                            tint = colors.accent,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    if (refreshing) rotationZ = angle else rotationZ = 180f * progress
+                                    alpha = if (refreshing) 1f else 0.5f + 0.5f * progress
+                                },
+                        )
+                    }
+                }
             }
 
             when {
@@ -133,7 +243,13 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                 files.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("暂无音频文件", color = colors.textSecondary)
                 }
-                else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+                else -> LazyColumn(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp)
+                        .graphicsLayer { translationY = pullOffset },
+                    state = listState,
+                ) {
                     itemsIndexed(files, key = { _, file -> file.fsId }) { index, file ->
                         val playing = playback.mediaId == file.fsId
                         Row(
@@ -218,3 +334,8 @@ private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "aac", "wav", "m4a", "ogg", 
 
 /** 逐关键词搜索，覆盖常见音频扩展名；每个关键词一次请求，结果按 fsId 去重。 */
 private val AUDIO_KEYWORDS = listOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma")
+
+/** 下拉刷新：触发距离与保持高度（px）。 */
+private const val PULL_TRIGGER = 220f
+private const val PULL_MAX = 420f
+private const val PULL_HOLD = 140f
