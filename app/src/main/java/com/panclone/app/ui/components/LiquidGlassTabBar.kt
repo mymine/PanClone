@@ -34,20 +34,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -60,16 +54,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -143,7 +133,7 @@ fun LiquidGlassTabBar(
 
 /**
  * 官方 LiquidBottomTabs 移植：液态玻璃胶囊底栏。
- * 三层结构：外层容器（vibrancy+blur+lens）、tab 内容层、选中气泡（拖拽阻尼跟随）。
+ * 两层结构：外层容器（vibrancy+blur+lens）、选中气泡（拖拽阻尼跟随）。
  */
 @Composable
 private fun LiquidBottomTabs(
@@ -156,14 +146,9 @@ private fun LiquidBottomTabs(
 ) {
     // 跟随 App 主题（MaterialTheme 深浅）而非系统模式：设置里切主题，底栏即时变色
     val isLightTheme = MaterialTheme.colorScheme.background.luminance() >= 0.5f
-    val accentColor =
-        if (isLightTheme) Color(0xFF0088FF)
-        else Color(0xFF0091FF)
     val containerColor =
         if (isLightTheme) Color(0xFFFAFAFA).copy(alpha = 0.55f)
         else Color(0xFF121212).copy(alpha = 0.55f)
-
-    val tabsBackdrop = rememberLayerBackdrop()
 
     BoxWithConstraints(
         modifier,
@@ -263,43 +248,6 @@ private fun LiquidBottomTabs(
             content = content,
         )
 
-        // 内容层（隐藏，仅用于捕获 backdrop，提供真实内容给气泡折射）
-        val contentScale = lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
-        CompositionLocalProvider(
-            LocalLiquidBottomTabScale provides contentScale,
-        ) {
-            Row(
-                Modifier
-                    .clearAndSetSemantics {}
-                    .alpha(0f)
-                    .layerBackdrop(tabsBackdrop)
-                    .graphicsLayer {
-                        translationX = panelOffset
-                    }
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { Capsule() },
-                        effects = {
-                            val progress = dampedDragAnimation.pressProgress
-                            vibrancy()
-                            blur(8f.dp.toPx())
-                            lens(24f.dp.toPx() * progress, 24f.dp.toPx() * progress)
-                        },
-                        highlight = {
-                            val progress = dampedDragAnimation.pressProgress
-                            Highlight.Default.copy(alpha = progress)
-                        },
-                        onDrawSurface = { drawRect(containerColor) },
-                    )
-                    .then(interactiveHighlight.modifier)
-                    .height(56f.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 4f.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content,
-            )
-        }
-
         // 选中气泡：液态玻璃胶囊，拖拽阻尼跟随
         Box(
             Modifier
@@ -312,7 +260,7 @@ private fun LiquidBottomTabs(
                 .then(interactiveHighlight.gestureModifier)
                 .then(dampedDragAnimation.modifier)
                 .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
+                    backdrop = backdrop,
                     shape = { Capsule() },
                     effects = {
                         val progress = dampedDragAnimation.pressProgress
@@ -353,8 +301,6 @@ private fun LiquidBottomTabs(
     }
 }
 
-private val LocalLiquidBottomTabScale = staticCompositionLocalOf { 1f }
-
 /** 单个 tab 项（Compose）。用 weight(1f) 均分底栏宽度。 */
 @Composable
 private fun RowScope.LiquidTabItem(
@@ -363,7 +309,6 @@ private fun RowScope.LiquidTabItem(
     badge: Int,
     onClick: () -> Unit,
 ) {
-    val scale = LocalLiquidBottomTabScale.current
     val selectedColor = Color(0xFF0088FF)
     val unselectedColor = Color(0xFF9AA8BB)
     val tint = if (selected) selectedColor else unselectedColor
@@ -371,10 +316,6 @@ private fun RowScope.LiquidTabItem(
     Column(
         modifier = Modifier
             .weight(1f)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -409,13 +350,15 @@ private fun RowScope.LiquidTabItem(
                             ),
                     )
                 }
-                // 官方 nor 图标（灰色单色）+ 主题 tint：选中蓝、未选中灰
-                item.iconRes != null -> Icon(
-                    painter = androidx.compose.ui.res.painterResource(item.iconRes),
-                    contentDescription = item.label,
-                    tint = tint,
-                    modifier = mod,
-                )
+                item.iconRes != null -> {
+                    val iconRes = if (selected) item.iconResSelected ?: item.iconRes else item.iconRes
+                    Icon(
+                        painter = androidx.compose.ui.res.painterResource(iconRes),
+                        contentDescription = item.label,
+                        tint = if (item.iconResSelected != null) Color.Unspecified else tint,
+                        modifier = mod,
+                    )
+                }
                 item.icon != null -> Icon(
                     imageVector = item.icon,
                     contentDescription = item.label,

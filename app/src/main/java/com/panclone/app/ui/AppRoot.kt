@@ -8,8 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -189,8 +187,8 @@ fun AppRoot(
                     if (tab == 0) {
                         AnimatedVisibility(
                             visible = !filesState.selectMode && fabShown,
-                            enter = fadeIn() + scaleIn(initialScale = 0.85f),
-                            exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                            enter = fadeIn(),
+                            exit = fadeOut(),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(end = 16.dp, bottom = 110.dp),

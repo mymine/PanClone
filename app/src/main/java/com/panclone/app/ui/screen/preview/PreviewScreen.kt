@@ -37,10 +37,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.ui.screen.files.thumbUrlOf
 
-/** 图片预览：当前目录内横向翻页；单页保留双击、双指缩放和平移。 */
+/** 图片预览：每页保持自己的加载状态，左右切换不再清空或闪回上一张。 */
 @Composable
 fun PreviewScreen(
     files: List<PanFile>,
@@ -63,50 +64,23 @@ fun PreviewScreen(
     val currentIndex = pagerState.currentPage.coerceIn(files.indices)
     val currentFile = files[currentIndex]
 
-    LaunchedEffect(currentFile.fsId) { vm.load(currentFile) }
-
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(
             state = pagerState,
             key = { files[it].fsId },
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
-            Box(Modifier.fillMaxSize()) {
-                val file = files[page]
-                if (page == currentIndex) {
-                when {
-                    state.imageUrl != null -> ZoomableImage(state.imageUrl!!)
-                    state.error.isNotBlank() -> Text(
-                        state.error,
-                        color = Color.White,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                    else -> {
-                        thumbUrlOf(file)?.let { thumb ->
-                            AsyncImage(
-                                model = thumb,
-                                contentDescription = null,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
-                    }
-                }
-                } else {
-                    thumbUrlOf(file)?.let { thumb ->
-                        AsyncImage(
-                            model = thumb,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-            }
+            val file = files[page]
+            val thumb = thumbUrlOf(file)
+            val imageUrl = state.imageUrls[file.fsId]
+            LaunchedEffect(file.fsId) { vm.load(file) }
+            ZoomableImage(
+                fileId = file.fsId,
+                model = imageUrl ?: thumb,
+                thumbnail = thumb,
+                error = state.errors[file.fsId],
+            )
         }
 
         Row(
@@ -137,9 +111,14 @@ fun PreviewScreen(
 }
 
 @Composable
-private fun ZoomableImage(url: String) {
-    var scale by remember(url) { mutableFloatStateOf(1f) }
-    var offset by remember(url) { mutableStateOf(Offset.Zero) }
+private fun ZoomableImage(
+    fileId: Long,
+    model: String?,
+    thumbnail: String?,
+    error: String?,
+) {
+    var scale by remember(fileId) { mutableFloatStateOf(1f) }
+    var offset by remember(fileId) { mutableStateOf(Offset.Zero) }
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         val nextScale = (scale * zoomChange).coerceIn(1f, 5f)
         scale = nextScale
@@ -154,7 +133,7 @@ private fun ZoomableImage(url: String) {
                 canPan = { scale > 1f },
                 lockRotationOnZoomPan = true,
             )
-            .pointerInput(url) {
+            .pointerInput(fileId) {
                 detectTapGestures(
                     onDoubleTap = {
                         scale = if (scale > 1f) 1f else 2.5f
@@ -162,19 +141,48 @@ private fun ZoomableImage(url: String) {
                     },
                 )
             },
+        contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(
-            model = url,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
+        when {
+            model != null -> SubcomposeAsyncImage(
+                model = model,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                loading = {
+                    if (thumbnail != null) {
+                        AsyncImage(
+                            model = thumbnail,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        CircularProgressIndicator(color = Color.White)
+                    }
                 },
-        )
+                error = {
+                    if (thumbnail != null && thumbnail != model) {
+                        AsyncImage(
+                            model = thumbnail,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text(error ?: "图片加载失败", color = Color.White)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    },
+            )
+            error != null -> Text(error, color = Color.White)
+            else -> CircularProgressIndicator(color = Color.White)
+        }
     }
 }

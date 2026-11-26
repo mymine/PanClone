@@ -3,6 +3,7 @@ package com.panclone.app.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
@@ -16,11 +17,16 @@ fun TopFadeBlur(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { RectangleShape },
-            effects = { blur(20.dp.toPx()) },
-            onDrawSurface = {},
-        ),
+        modifier
+            .clipToBounds()
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { RectangleShape },
+                effects = { blur(20.dp.toPx()) },
+                highlight = null,
+                shadow = null,
+                innerShadow = null,
+                onDrawSurface = {},
+            ),
     )
 }

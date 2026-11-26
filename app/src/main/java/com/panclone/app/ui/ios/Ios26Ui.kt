@@ -51,6 +51,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -99,6 +100,7 @@ fun Ios26Dialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     var visible by remember { mutableStateOf(false) }
     val progress by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
@@ -200,7 +202,10 @@ fun Ios26Dialog(
                             )
                         )
                     )
-                    .border(0.7.dp, ios26Hairline(), Ios26DialogShape),
+                    .then(
+                        if (dark) Modifier
+                        else Modifier.border(0.7.dp, ios26Hairline(), Ios26DialogShape)
+                    ),
                 content = content,
             )
         }

@@ -91,11 +91,18 @@ fun FloatingActionFab(
         Box(
             Modifier
                 .size(56.dp)
-                .graphicsLayer { rotationZ = rotate }
+                .graphicsLayer {
+                    rotationZ = rotate
+                    shape = CircleShape
+                    clip = true
+                }
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },
                     effects = { blur(20.dp.toPx()) },
+                    highlight = null,
+                    shadow = null,
+                    innerShadow = null,
                     onDrawSurface = {
                         drawRect(
                             if (colors.isDark) Color.Black.copy(alpha = 0.28f)
@@ -103,7 +110,6 @@ fun FloatingActionFab(
                         )
                     },
                 )
-                .clip(CircleShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -138,10 +144,14 @@ private fun FabPill(
     Row(
         Modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(24.dp))
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { RoundedCornerShape(24.dp) },
                 effects = { blur(24.dp.toPx()) },
+                highlight = null,
+                shadow = null,
+                innerShadow = null,
                 onDrawSurface = {
                     drawRect(
                         if (colors.isDark) Color.Black.copy(alpha = 0.42f)
@@ -149,7 +159,6 @@ private fun FabPill(
                     )
                 },
             )
-            .clip(RoundedCornerShape(24.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

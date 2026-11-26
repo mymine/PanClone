@@ -90,11 +90,6 @@ class SessionStore(context: Context) {
         get() = prefs.getBoolean("sort_asc", true)
         set(v) = prefs.edit().putBoolean("sort_asc", v).apply()
 
-    /** 文件页视图模式：LIST / GRID */
-    var viewMode: String
-        get() = prefs.getString("view_mode", "GRID").orEmpty()
-        set(v) = prefs.edit().putString("view_mode", v).apply()
-
     fun saveCookie(rawCookie: String) {
         cookie = rawCookie.trim()
     }

@@ -17,8 +17,6 @@ enum class SortField(val label: String) {
     TYPE("类型"),
 }
 
-enum class ViewMode { LIST, GRID }
-
 /** 目录栈的一层 */
 data class Crumb(val path: String, val name: String)
 
@@ -32,10 +30,9 @@ data class FilesUiState(
     val refreshing: Boolean = false,
     val error: String = "",
     val empty: Boolean = false,
-    // 排序 / 视图
+    // 排序
     val sortBy: SortField = SortField.NAME,
     val sortAsc: Boolean = true,
-    val viewMode: ViewMode = ViewMode.LIST,
     // 搜索
     val searching: Boolean = false,
     val keyword: String = "",
@@ -71,20 +68,19 @@ class FilesViewModel : ViewModel() {
         FilesUiState(
             sortBy = FileRepository.parseSort(session.sortPref),
             sortAsc = session.sortAsc,
-            viewMode = runCatching { ViewMode.valueOf(session.viewMode) }.getOrDefault(ViewMode.GRID),
         )
     )
     val state: StateFlow<FilesUiState> = _state.asStateFlow()
-    private val scrollPositions = mutableMapOf<Pair<String, ViewMode>, ScrollPosition>()
+    private val scrollPositions = mutableMapOf<String, ScrollPosition>()
 
     init { load("/") }
 
-    fun rememberScroll(path: String, mode: ViewMode, index: Int, offset: Int) {
-        scrollPositions[path to mode] = ScrollPosition(index.coerceAtLeast(0), offset.coerceAtLeast(0))
+    fun rememberScroll(path: String, index: Int, offset: Int) {
+        scrollPositions[path] = ScrollPosition(index.coerceAtLeast(0), offset.coerceAtLeast(0))
     }
 
-    fun scrollPosition(path: String, mode: ViewMode): ScrollPosition =
-        scrollPositions[path to mode] ?: ScrollPosition(0, 0)
+    fun scrollPosition(path: String): ScrollPosition =
+        scrollPositions[path] ?: ScrollPosition(0, 0)
 
     // ---------------- 加载 ----------------
 
@@ -136,7 +132,7 @@ class FilesViewModel : ViewModel() {
 
     fun jumpTo(path: String) = load(path)
 
-    // ---------------- 排序 / 视图 ----------------
+    // ---------------- 排序 ----------------
 
     fun setSort(field: SortField) {
         val s = _state.value
@@ -150,13 +146,6 @@ class FilesViewModel : ViewModel() {
             // 保持目录在前，本地重排即可，不必重拉
             _state.value = _state.value.copy(items = sortItems(s.items, field, asc))
         }
-    }
-
-    fun toggleView() {
-        val s = _state.value
-        val next = if (s.viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
-        _state.value = s.copy(viewMode = next)
-        session.viewMode = next.name
     }
 
     // ---------------- 搜索 ----------------
