@@ -8,6 +8,7 @@ import com.panclone.app.data.model.ShareRecordResponse
 import com.panclone.app.data.model.ShareResponse
 import com.panclone.app.data.model.SimpleResponse
 import com.panclone.app.data.model.TemplateVariableResponse
+import com.panclone.app.data.model.TemplateVariables
 import com.panclone.app.data.model.UserInfoResponse
 import com.panclone.app.data.model.VerifyActionResponse
 import com.panclone.app.data.model.VerifyApiResponse
@@ -650,7 +651,7 @@ class PanApi(private val cookieProvider: () -> String) {
         val clean = pubkey
             .replace("-----BEGIN PUBLIC KEY-----", "")
             .replace("-----END PUBLIC KEY-----", "")
-            .replace("\s".toRegex(), "")
+            .replace("\\s".toRegex(), "")
         val spec = java.security.spec.X509EncodedKeySpec(android.util.Base64.decode(clean, android.util.Base64.DEFAULT))
         val key = java.security.KeyFactory.getInstance("RSA").generatePublic(spec)
         val cipher = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding")

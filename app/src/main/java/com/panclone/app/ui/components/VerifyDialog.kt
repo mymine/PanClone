@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,7 +69,7 @@ fun VerifyDialog(
     var step by remember { mutableStateOf("准备验证…") }
     var phone by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
+    val tokenState = remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var canResend by remember { mutableStateOf(false) }
@@ -82,7 +83,7 @@ fun VerifyDialog(
         if (vars.token.isBlank()) {
             error = "获取验证信息失败，请重试"; busy = false; return
         }
-        token = vars.token
+        tokenState.value = vars.token
         step = "正在查询验证方式…"
         val apiResp = api.verifyGetApi(vars.token)
         if (!apiResp.isSuccess) {
@@ -125,7 +126,7 @@ fun VerifyDialog(
             if (encrypted.isBlank()) {
                 error = "验证码加密失败"; busy = false; return@launch
             }
-            val check = api.verifyCheckSms(token, encrypted, pk.key)
+            val check = api.verifyCheckSms(tokenState.value, encrypted, pk.key)
             if (!check.isSuccess) {
                 error = check.msg.ifBlank { "验证码错误，请重试" }; busy = false; return@launch
             }
