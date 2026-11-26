@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.ui.ios.Ios26Action
@@ -93,7 +94,7 @@ import com.panclone.app.util.formatTime
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FilesScreen(
-    backdrop: Backdrop,
+    backdrop: LayerBackdrop,
     onOpenFile: (PanFile, List<PanFile>) -> Unit,
     onUpload: () -> Unit,
     onLogout: () -> Unit,
