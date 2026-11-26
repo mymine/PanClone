@@ -5,7 +5,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -103,7 +103,25 @@ fun AudioMiniPlayer(
                 },
                 onDrawSurface = { drawRect(container) },
             )
-            ,
+            .pointerInput(Unit) {
+                var totalX = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalX = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        totalX += dragAmount
+                        offsetX = (offsetX + dragAmount).coerceIn(-220f, 220f)
+                    },
+                    onDragEnd = {
+                        if (abs(totalX) > 150f) {
+                            AudioPlaybackManager.dismissAndStop()
+                            onDismissed()
+                        }
+                        scope.launch { offsetX = 0f }
+                    },
+                    onDragCancel = { scope.launch { offsetX = 0f } },
+                )
+            }
+            .clickable(onClick = onOpen),
     ) {
         Row(
             Modifier
