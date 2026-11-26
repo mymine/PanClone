@@ -195,7 +195,7 @@ fun FileActionSheet(
                                     )
                                 }
                                 Spacer(Modifier.height(6.dp))
-                                Text(a.label, fontSize = 11.sp, color = if (a.danger) colors.danger else colors.textPrimary)
+                                Text(a.label, fontSize = 11.sp, color = colors.textPrimary)
                             }
                         }
                         repeat(4 - rowActions.size) { Spacer(Modifier.weight(1f)) }

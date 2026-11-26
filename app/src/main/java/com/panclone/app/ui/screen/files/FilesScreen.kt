@@ -370,6 +370,7 @@ fun FilesScreen(
                     onShare = { vm.openShare(state.selectedFiles) },
                     onCopy = { vm.openDirPicker(true, state.selectedFiles) },
                     onMove = { vm.openDirPicker(false, state.selectedFiles) },
+                    listBackdrop = listBackdrop,
                 )
             }
         }
@@ -677,6 +678,7 @@ private fun SelectToolbar(
     onShare: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
+    listBackdrop: com.kyant.backdrop.Backdrop,
 ) {
     val colors = LocalAppColors.current
     Box(
