@@ -18,6 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -50,14 +53,21 @@ data class AudioPlaybackState(
 /**
  * UI 与 MediaSessionService 之间唯一的音频入口。
  *
- * Media3 不允许空 URI 的条目，所以这里不做“占位队列”，而是**只把已经取到直链的
- * 音轨交给播放器**，并在播放时预取正在播放曲目后面 3 首，使队列长度 ≥ 2，
- * 通知栏和迷你播放器才会始终具备“上一首 / 下一首”。
- * PanFile 队列单独保存，点击列表/上一曲/下一曲时若目标还没取链，先取链再真正跳转。
+ * 队列策略（滑动窗口）：播放时取当前位置前后共 WINDOW 首建立 Media3 队列；
+ * 切到接近窗口边缘时，以当前曲为中心再取 WINDOW 首重建队列。
+ * 已取到的直链留在内存 map 复用，窗口来回滑动不重复联网。
+ * 上一曲/下一曲用 Media3 原生队列跳转，通知栏按钮由 Media3 稳定管理，
+ * 播完自动续播也交给 Media3（REPEAT_MODE_OFF + 窗口末尾前主动补链）。
  */
 object AudioPlaybackManager {
+    private const val WINDOW = 10
+    private const val EDGE = 2
+    /** 直链最长复用 2 小时，超时视为过期、强制重取，避免播到失效链。 */
+    private const val URL_TTL_MS = 2L * 60 * 60 * 1000
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val urls = ConcurrentHashMap<Long, String>()
+    private val urlTimes = ConcurrentHashMap<Long, Long>()
     private val _state = MutableStateFlow(AudioPlaybackState())
     val state: StateFlow<AudioPlaybackState> = _state.asStateFlow()
     private val _artwork = MutableStateFlow<Map<Long, ByteArray>>(emptyMap())
@@ -66,19 +76,56 @@ object AudioPlaybackManager {
     private lateinit var appContext: Context
     private var future: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
-    private var queueJob: Job? = null
+    private var windowJob: Job? = null
     private var generation = 0L
     private var initialized = false
-    private var queueFiles: List<PanFile> = emptyList()
-    private var musicPageQueue: List<PanFile> = emptyList()
-    private var musicPageIndex: Int = 0
-    private var musicPageMode = false
-    private var oneShotMode = false
+    private var allFiles: List<PanFile> = emptyList()
+    private var winStart = 0
+    private var winEnd = 0
+    /** 边缘切歌时暂存方向，补链重建完成后再执行跳转。 */
+    private var pendingStep = 0
+    private var urlCacheLoaded = false
+
+    /** 启动时载入上次窗口的直链缓存；带时间戳，过期的直接丢弃。 */
+    private fun loadUrlCache() {
+        if (urlCacheLoaded) return
+        urlCacheLoaded = true
+        val now = System.currentTimeMillis()
+        runCatching {
+            com.panclone.app.data.CacheStore.audioUrlCache(appContext).readLines().forEach { line ->
+                val p = line.split('\t', limit = 3)
+                if (p.size == 3) {
+                    val id = p[0].toLongOrNull()
+                    val time = p[1].toLongOrNull()
+                    if (id != null && time != null && now - time <= URL_TTL_MS && p[2].isNotBlank()) {
+                        urls[id] = p[2]
+                        urlTimes[id] = time
+                    }
+                }
+            }
+        }
+    }
+
+    /** 移除原有缓存，全量写入当前窗口 10 首直链（带获取时间）。 */
+    private fun saveWindowCache() {
+        val file = com.panclone.app.data.CacheStore.audioUrlCache(appContext)
+        val now = System.currentTimeMillis()
+        val out = (winStart until winEnd).mapNotNull { i ->
+            val f = allFiles.getOrNull(i) ?: return@mapNotNull null
+            val u = urls[f.fsId]
+            if (u.isNullOrBlank()) null else "${f.fsId}\t${urlTimes[f.fsId] ?: now}\t$u"
+        }
+        runCatching {
+            if (file.exists()) file.delete()
+            file.writeText(out.joinToString("\n"))
+        }
+    }
 
     fun initialize(context: Context) {
         if (initialized) return
         initialized = true
         appContext = context.applicationContext
+        loadUrlCache()
         val token = SessionToken(appContext, ComponentName(appContext, AudioPlaybackService::class.java))
         val pending = MediaController.Builder(appContext, token).buildAsync()
         future = pending
@@ -89,13 +136,8 @@ object AudioPlaybackManager {
                 mediaController.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) {
                         publish()
-                        if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) extendQueue()
-                        if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
-                            player.playbackState == Player.STATE_ENDED) {
-                            onQueueEnded()
-                        }
+                        recenterIfNeeded(player)
                     }
-
                     override fun onMediaMetadataChanged(metadata: MediaMetadata) {
                         val id = mediaController.currentMediaItem?.mediaId?.toLongOrNull() ?: return
                         metadata.artworkData?.let { cacheArtwork(id, it) }
@@ -109,7 +151,6 @@ object AudioPlaybackManager {
 
         scope.launch {
             while (isActive) {
-                // 播放中每秒刷新进度；暂停/停止时不再轮询，避免后台常驻耗电。
                 if (controller?.isPlaying == true) {
                     publish()
                     delay(1_000L)
@@ -120,35 +161,15 @@ object AudioPlaybackManager {
         }
     }
 
+    /** 从任意音频列表起播。fromMusicPage 保留为兼容参数，行为已统一。 */
+    @Suppress("UNUSED_PARAMETER")
     fun playQueue(files: List<PanFile>, startIndex: Int, fromMusicPage: Boolean = false) {
         if (files.isEmpty()) return
-        if (fromMusicPage) {
-            musicPageQueue = files
-            musicPageIndex = startIndex
-            musicPageMode = true
-            oneShotMode = false
-        } else if (musicPageMode && musicPageQueue.isNotEmpty()) {
-            // 非音乐页播放，但已有音乐页队列：播完后回到音乐页队列继续
-            oneShotMode = true
-        } else {
-            // 非音乐页播放，无音乐页队列：播完自动停止并移除
-            oneShotMode = true
-        }
         initialize(App.instance)
         val start = startIndex.coerceIn(files.indices)
-        val target = files[start]
-        val player = controller
-        if (player != null && player.mediaItemCount > 0) {
-            val currentId = player.currentMediaItem?.mediaId?.toLongOrNull()
-            if (currentId == target.fsId) {
-                // 点击当前曲目：切换播放/暂停，不重新起播
-                if (player.isPlaying) player.pause() else player.play()
-                return
-            }
-        }
-        val thisRun = ++generation
-        queueJob?.cancel()
-        queueFiles = files
+        windowJob?.cancel()
+        allFiles = files
+        pendingStep = 0
         _state.value = _state.value.copy(
             queue = files,
             index = start,
@@ -156,47 +177,91 @@ object AudioPlaybackManager {
             loadingQueue = true,
             error = "",
         )
-        queueJob = scope.launch {
+        rebuild(start, playNow = true)
+    }
+
+    /**
+     * 以 globalIndex 为中心取 WINDOW 首重建播放器队列，保留当前曲目与进度。
+     * 直链命中内存 map 时不联网；未命中的才取链。
+     */
+    private fun rebuild(globalIndex: Int, playNow: Boolean) {
+        val thisRun = ++generation
+        windowJob?.cancel()
+        windowJob = scope.launch {
             val player = awaitController()
-            val current = files[start]
-            val currentUrl = resolveUrl(current)
-            if (currentUrl.isBlank()) {
-                _state.value = _state.value.copy(loadingQueue = false, error = "获取音频播放链接失败")
-                return@launch
-            }
+            winStart = (globalIndex - WINDOW / 2).coerceIn(0, maxOf(0, allFiles.size - WINDOW))
+            winEnd = minOf(winStart + WINDOW, allFiles.size)
+            val target = allFiles.getOrNull(globalIndex) ?: return@launch
+            val targetId = target.fsId
 
-            // 起播当前曲，并立刻把后面 2 首取链后入队：通知栏/迷你条必须有“下一首”。
-            player.setMediaItem(mediaItem(current))
-            player.prepare()
-            player.play()
-            publish()
-            ensureArtwork(current, currentUrl)
-            for (file in nextFiles(start, 2)) {
-                if (thisRun != generation) return@launch
-                if (resolveUrl(file).isNotBlank()) {
-                    ensureArtwork(file, urls.getValue(file.fsId))
-                    appendIfMissing(file)
+            // 1) 当前曲先取链、秒起播（补链重建时若正在播它则不动，只保留进度）。
+            val alreadyPlaying = player.currentMediaItem?.mediaId == targetId.toString()
+            if (!alreadyPlaying) {
+                if (resolveUrl(target).isBlank()) {
+                    _state.value = _state.value.copy(loadingQueue = false, error = "获取音频播放链接失败")
+                    return@launch
                 }
-            }
-
-            if (thisRun == generation) {
-                _state.value = _state.value.copy(loadingQueue = false)
+                if (thisRun != generation) return@launch
+                player.setMediaItem(mediaItem(target))
+                player.prepare()
+                if (playNow) player.play()
+                _state.value = _state.value.copy(hasMedia = true, loadingQueue = false, index = globalIndex)
                 publish()
             }
+
+            // 2) 后台并发取窗口内其余曲目直链（命中内存 map 不联网）。
+            val keepPos = if (alreadyPlaying) player.currentPosition else 0L
+            withContext(Dispatchers.IO) {
+                val sem = Semaphore(5)
+                coroutineScope {
+                    (winStart until winEnd).map { i ->
+                        async { sem.withPermit { resolveUrl(allFiles[i]) } }
+                    }.awaitAll()
+                }
+            }
+            if (thisRun != generation) return@launch
+
+            // 3) 用完整窗口队列重建，保留当前曲目与进度。
+            val items = (winStart until winEnd).mapNotNull { i ->
+                val f = allFiles[i]
+                if (urls[f.fsId].isNullOrBlank()) null else mediaItem(f)
+            }
+            if (items.isEmpty()) return@launch
+            val localIdx = items.indexOfFirst { it.mediaId == targetId.toString() }
+                .takeIf { it >= 0 }
+                ?: 0
+            player.setMediaItems(items, localIdx, keepPos)
+            if (playNow && !alreadyPlaying) player.play()
+            scope.launch(Dispatchers.IO) {
+                items.forEachIndexed { i, _ ->
+                    val f = allFiles.getOrNull(winStart + i) ?: return@forEachIndexed
+                    urls[f.fsId]?.let { ensureArtwork(f, it) }
+                }
+            }
+            _state.value = _state.value.copy(
+                hasMedia = true,
+                loadingQueue = false,
+                index = globalIndex,
+                count = allFiles.size,
+            )
+            saveWindowCache()
+            publish()
+            consumePendingStep(player)
         }
     }
 
-    private fun onQueueEnded() {
-        if (oneShotMode && musicPageQueue.isNotEmpty()) {
-            // 临时播放结束，回到音乐页队列继续
-            oneShotMode = false
-            musicPageMode = true
-            playQueue(musicPageQueue, musicPageIndex, fromMusicPage = true)
-        } else if (oneShotMode) {
-            // 临时播放结束，无音乐页队列，自动停止
-            oneShotMode = false
-            dismissAndStop()
-        }
+    /** 当前曲接近窗口边缘且窗口还能滑动时，以当前曲为中心重建，补上同方向的歌。 */
+    private fun recenterIfNeeded(player: Player) {
+        if (allFiles.isEmpty() || player.mediaItemCount == 0) return
+        val idx = player.currentMediaItemIndex
+        val count = player.mediaItemCount
+        val atHeadEdge = idx <= EDGE && winStart > 0
+        val atTailEdge = idx >= count - 1 - EDGE && winEnd < allFiles.size
+        if (!atHeadEdge && !atTailEdge) return
+        val curId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        val globalIndex = allFiles.indexOfFirst { it.fsId == curId }
+        if (globalIndex < 0) return
+        rebuild(globalIndex, playNow = false)
     }
 
     fun playOrPause() {
@@ -207,9 +272,47 @@ object AudioPlaybackManager {
     fun previous() = step(-1)
     fun next() = step(1)
 
+    /** 上一曲/下一曲：窗口内有歌直接跳；在边缘则先补链重建，完成后再跳。 */
+    private fun step(direction: Int) {
+        val player = controller ?: return
+        val idx = player.currentMediaItemIndex
+        val count = player.mediaItemCount
+        val canStep = if (direction < 0) idx > 0 else idx < count - 1
+        if (canStep) {
+            if (direction < 0) player.seekToPrevious() else player.seekToNext()
+            recenterIfNeeded(player)
+            return
+        }
+        // 已在窗口边缘：记住方向，重建窗口把当前曲放到中间后再跳。
+        val curId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        val globalIndex = allFiles.indexOfFirst { it.fsId == curId }
+        if (globalIndex < 0) return
+        pendingStep = direction
+        rebuild(globalIndex, playNow = false)
+    }
+
+    private fun consumePendingStep(player: Player) {
+        if (pendingStep == 0) return
+        val dir = pendingStep
+        pendingStep = 0
+        val idx = player.currentMediaItemIndex
+        val count = player.mediaItemCount
+        if (dir < 0 && idx > 0) player.seekToPrevious()
+        else if (dir > 0 && idx < count - 1) player.seekToNext()
+    }
+
+    /** 按完整列表索引切歌；不在当前窗口时以目标为中心重建。 */
     fun playIndex(index: Int) {
-        if (index !in queueFiles.indices) return
-        startAt(index)
+        val player = controller ?: return
+        val file = allFiles.getOrNull(index) ?: return
+        for (i in 0 until player.mediaItemCount) {
+            if (player.getMediaItemAt(i).mediaId == file.fsId.toString()) {
+                player.seekToDefaultPosition(i)
+                player.play()
+                return
+            }
+        }
+        rebuild(index, playNow = true)
     }
 
     fun seekTo(positionMs: Long) {
@@ -218,7 +321,6 @@ object AudioPlaybackManager {
 
     private var sleepJob: Job? = null
     private val _sleepAt = MutableStateFlow(0L)
-    /** 定时关闭：0 表示未开启；到点暂停播放，迷你条保留。 */
     val sleepAt: StateFlow<Long> = _sleepAt.asStateFlow()
 
     fun setSleepTimer(minutes: Int) {
@@ -241,14 +343,16 @@ object AudioPlaybackManager {
     /** 视频开始播放时调用：停掉音频、清空队列，迷你播放器立即消失。 */
     fun stopForVideo() {
         generation++
-        queueJob?.cancel()
+        windowJob?.cancel()
+        pendingStep = 0
         controller?.run {
             pause()
             stop()
             clearMediaItems()
         }
-        queueFiles = emptyList()
+        allFiles = emptyList()
         urls.clear()
+        urlTimes.clear()
         _state.value = AudioPlaybackState()
     }
 
@@ -263,108 +367,6 @@ object AudioPlaybackManager {
         }
     }
 
-    private fun nextFiles(from: Int, count: Int): List<PanFile> {
-        val result = mutableListOf<PanFile>()
-        for (step in 1..queueFiles.size) {
-            if (result.size >= count) break
-            queueFiles.getOrNull(from + step)?.let(result::add)
-        }
-        return result
-    }
-
-    /**
-     * 上一首/下一首直接在播放器队列内跳转，保证一定有声音；
-     * 到达队列末尾时，队列已由播放中的补链逻辑续上。
-     */
-    private fun step(delta: Int) {
-        if (queueFiles.isEmpty()) return
-        // 必须用完整目录队列切歌；播放器内部只保留已取链的少量条目，
-        // 直接在 mediaItemCount 内取模会让上一曲/下一曲只在已入队的几首里循环。
-        val currentId = controller?.currentMediaItem?.mediaId?.toLongOrNull() ?: return
-        val from = queueFiles.indexOfFirst { it.fsId == currentId }
-        if (from < 0) return
-        val target = ((from + delta) % queueFiles.size + queueFiles.size) % queueFiles.size
-        startAt(target)
-    }
-
-    /** 真正跳到第 index 首：已在播放器队列里就 seek，否则取链后插入并播放。 */
-    private fun startAt(index: Int) {
-        val file = queueFiles.getOrNull(index) ?: return
-        val player = controller ?: return
-        if (urls.containsKey(file.fsId)) {
-            val at = findIndex(player, file.fsId)
-            if (at >= 0) {
-                player.seekToDefaultPosition(at)
-                player.play()
-            } else {
-                playInserted(file)
-            }
-            return
-        }
-        queueJob?.cancel()
-        queueJob = scope.launch {
-            if (resolveUrl(file).isBlank()) {
-                _state.value = _state.value.copy(error = "该曲目取链失败")
-                return@launch
-            }
-            ensureArtwork(file, urls.getValue(file.fsId))
-            playInserted(file)
-        }
-    }
-
-    private fun findIndex(player: Player, fsId: Long): Int {
-        for (i in 0 until player.mediaItemCount) {
-            if (player.getMediaItemAt(i).mediaId == fsId.toString()) return i
-        }
-        return -1
-    }
-
-    /** 插入到当前曲目后面并立即播放，同时保证它之前已入队的下一首不被挤乱。 */
-    private fun playInserted(file: PanFile) {
-        val player = controller ?: return
-        if (!urls.containsKey(file.fsId)) return
-        var at = findIndex(player, file.fsId)
-        if (at < 0) {
-            at = (player.currentMediaItemIndex + 1).coerceIn(0, player.mediaItemCount)
-            player.addMediaItem(at, realItem(file))
-            at = findIndex(player, file.fsId)
-        }
-        if (at >= 0) {
-            player.seekToDefaultPosition(at)
-            player.play()
-        }
-    }
-
-    /** 自动续队：把当前曲目在目录里的下一首（或末尾后一首）补到队尾，最多保持 2 首待播。 */
-    private fun extendQueue() {
-        val player = controller ?: return
-        if (queueFiles.isEmpty()) return
-        if (player.mediaItemCount > 2) return
-        val currentId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
-        val at = queueFiles.indexOfFirst { it.fsId == currentId }
-        if (at < 0) return
-        val next = queueFiles.getOrNull(at + 1) ?: return
-        if (findIndex(player, next.fsId) >= 0) return
-        if (urls.containsKey(next.fsId)) {
-            appendIfMissing(next)
-            return
-        }
-        scope.launch {
-            if (resolveUrl(next).isNotBlank()) {
-                ensureArtwork(next, urls.getValue(next.fsId))
-                appendIfMissing(next)
-            }
-        }
-    }
-
-    /** 只在队尾追加，不打断当前播放；已有则跳过。 */
-    private fun appendIfMissing(file: PanFile) {
-        val player = controller ?: return
-        if (!urls.containsKey(file.fsId)) return
-        if (findIndex(player, file.fsId) >= 0) return
-        player.addMediaItem(realItem(file))
-    }
-
     private suspend fun awaitController(): MediaController {
         controller?.let { return it }
         val pending = future ?: error("后台播放器尚未初始化")
@@ -377,10 +379,18 @@ object AudioPlaybackManager {
         }
     }
 
+    /** 取直链：命中未过期缓存才复用，过期或缺失则联网重取。 */
     private suspend fun resolveUrl(file: PanFile): String {
-        urls[file.fsId]?.let { return it }
-        val url = App.instance.api.locatedownload(file.path)
-        if (url.isNotBlank()) urls[file.fsId] = url
+        val cached = urls[file.fsId]
+        val time = urlTimes[file.fsId] ?: 0L
+        if (!cached.isNullOrBlank() && System.currentTimeMillis() - time <= URL_TTL_MS) {
+            return cached
+        }
+        val url = withContext(Dispatchers.IO) { App.instance.api.locatedownload(file.path) }
+        if (url.isNotBlank()) {
+            urls[file.fsId] = url
+            urlTimes[file.fsId] = System.currentTimeMillis()
+        }
         return url
     }
 
@@ -395,12 +405,6 @@ object AudioPlaybackManager {
         .build()
 
     private fun mediaItem(file: PanFile): MediaItem = MediaItem.Builder()
-        .setMediaId(file.fsId.toString())
-        .setUri(urls.getValue(file.fsId))
-        .setMediaMetadata(metadata(file))
-        .build()
-
-    private fun realItem(file: PanFile): MediaItem = MediaItem.Builder()
         .setMediaId(file.fsId.toString())
         .setUri(urls.getValue(file.fsId))
         .setMediaMetadata(metadata(file))
@@ -468,8 +472,9 @@ object AudioPlaybackManager {
             positionMs = player.currentPosition.coerceAtLeast(0L),
             durationMs = player.duration.coerceAtLeast(0L),
             bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
-            index = queueFiles.indexOfFirst { it.fsId == id }.takeIf { it >= 0 } ?: _state.value.index,
-            count = maxOf(player.mediaItemCount, _state.value.queue.size),
+            index = allFiles.indexOfFirst { it.fsId == id }.takeIf { it >= 0 }
+                ?: player.currentMediaItemIndex.coerceAtLeast(0),
+            count = allFiles.size.coerceAtLeast(player.mediaItemCount),
         )
     }
 }

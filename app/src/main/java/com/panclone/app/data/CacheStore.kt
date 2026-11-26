@@ -22,6 +22,9 @@ object CacheStore {
     fun artworkFile(context: Context, fsId: Long): File =
         File(dir(context, "audio_artwork"), "$fsId.img")
 
+    /** 当前播放窗口的直链缓存：每行 fsId\t直链，滚动更新，进程重启后可直接复用。 */
+    fun audioUrlCache(context: Context): File = File(dir(context, "audio"), "window_urls.txt")
+
     /** 上传中转目录（仅用于必须落盘的场景，正常情况下传原文件）。 */
     fun uploadTmp(context: Context): File = dir(context, "upload_tmp")
 

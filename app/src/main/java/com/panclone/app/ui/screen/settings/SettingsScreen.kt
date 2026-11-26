@@ -167,7 +167,6 @@ fun SettingsScreen(
         GroupTitle("管理")
         GroupCard {
             SettingRow(title = "回收站", value = "", showChevron = true) { onOpenRecycleBin() }
-            Hairline()
             SettingRow(title = "分享记录", value = "", showChevron = true) { onOpenMyShare() }
         }
 
