@@ -259,8 +259,7 @@ fun FilesScreen(
                     // 列表模式首项与顶栏之间留 3dp，避免第一个卡片被顶栏裁掉一点。
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = 3.dp)
-                        // 下拉跟手：整表随手指下移，指示器固定在顶部。
+                        .padding(top = 3.dp),
                     state = listState,
                 ) {
                     item { Spacer(Modifier.height(120.dp)) }

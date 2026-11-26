@@ -184,7 +184,7 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                 else -> LazyColumn(
                     Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp)
+                        .padding(horizontal = 12.dp),
                     state = listState,
                 ) {
                     itemsIndexed(files, key = { _, file -> file.fsId }) { index, file ->
