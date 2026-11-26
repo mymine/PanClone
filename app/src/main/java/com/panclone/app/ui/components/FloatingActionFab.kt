@@ -83,10 +83,6 @@ fun FloatingActionFab(
         if (panelAlpha > 0.01f) {
             Column(
                 Modifier
-                    .graphicsLayer {
-                        alpha = panelAlpha
-                        translationY = (1f - panelAlpha) * 16.dp.toPx()
-                    }
                     .width(184.dp)
                     .drawBackdrop(
                         backdrop = backdrop,
@@ -120,9 +116,8 @@ fun FloatingActionFab(
                 .size(56.dp)
                 .graphicsLayer {
                     rotationZ = rotate
-                    shape = CircleShape
-                    clip = true
                 }
+                .clip(CircleShape)
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },

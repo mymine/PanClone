@@ -48,6 +48,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -74,7 +76,17 @@ fun AudioPlayerScreen(
     files: List<PanFile>,
     initialIndex: Int,
     onBack: () -> Unit,
+    initialExpand: Float = 1f,
 ) {
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var entering by remember { mutableFloatStateOf(initialExpand.coerceIn(0f, 1f)) }
+    LaunchedEffect(Unit) {
+        // 从迷你条上拉进入时，由拖动进度直接决定初始高度，再补齐到全屏。
+        entering = 1f
+    }
+    val dismissProgress = if (dragOffset > 0f) (dragOffset / 900f).coerceIn(0f, 1f) else 0f
+    val sheetScale = 1f - dismissProgress * 0.06f
+    val contentOffset = dragOffset
     val playback by AudioPlaybackManager.state.collectAsState()
     val artwork by AudioPlaybackManager.artwork.collectAsState()
     var showQueue by remember { mutableStateOf(false) }
@@ -106,7 +118,17 @@ fun AudioPlayerScreen(
         if (!dragging) sliderValue = progress
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF07111F))) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                translationY = contentOffset
+                scaleX = sheetScale
+                scaleY = sheetScale
+                alpha = 1f - dismissProgress * 0.35f
+            }
+            .background(Color(0xFF07111F)),
+    ) {
         if (cover != null) {
             AsyncImage(
                 model = cover,
@@ -185,6 +207,24 @@ fun AudioPlayerScreen(
                 model = cover,
                 isPlaying = playback.isPlaying,
                 size = 250.dp,
+                modifier = Modifier.pointerInput(Unit) {
+                    // 只在封面上下拉：拖动距离跟手驱动整页位移与缩放，过半才收起。
+                    androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                        onVerticalDrag = { change, drag ->
+                            if (drag > 0 || dragOffset > 0f) {
+                                change.consume()
+                                dragOffset = (dragOffset + drag).coerceAtLeast(0f)
+                            }
+                        },
+                        onDragEnd = {
+                            if (dragOffset > 200f) {
+                                dragOffset = 0f
+                                onBack()
+                            } else dragOffset = 0f
+                        },
+                        onDragCancel = { dragOffset = 0f },
+                    )
+                },
             )
             if (playback.loadingQueue && !playback.hasMedia) {
                 CircularProgressIndicator(

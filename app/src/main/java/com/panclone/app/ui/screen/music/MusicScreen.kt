@@ -61,10 +61,29 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cacheFile = remember { java.io.File(context.filesDir, "music_cache.txt") }
+
     LaunchedEffect(Unit) {
-        loading = true
+        // 先读本地缓存秒开，再后台扫描更新；避免每次进入都重新遍历网盘。
+        if (files.isEmpty()) {
+            runCatching {
+                cacheFile.readLines()
+                    .filter { it.contains('\t') }
+                    .map { line ->
+                        val p = line.split('\t')
+                        PanFile(
+                            fsId = p[0].toLong(),
+                            path = p[1],
+                            name = p[2],
+                            size = p.getOrNull(3)?.toLongOrNull() ?: 0L,
+                            mtime = p.getOrNull(4)?.toLongOrNull() ?: 0L,
+                            isDir = 0,
+                        )
+                    }
+            }.onSuccess { if (it.isNotEmpty()) { files = it; loading = false } }
+        }
         error = ""
-        files = emptyList()
         val repo = FileRepository(App.instance.api)
         val found = mutableListOf<PanFile>()
         val queue = ArrayDeque(listOf("/"))
@@ -83,8 +102,16 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                 is FileRepository.Result.Err -> if (dir == "/") error = result.message
             }
         }
-        files = found.sortedBy { it.name.lowercase() }
+        val sorted = found.sortedBy { it.name.lowercase() }
+        files = sorted
         loading = false
+        runCatching {
+            cacheFile.writeText(
+                sorted.joinToString("\n") {
+                    listOf(it.fsId, it.path, it.name, it.size, it.mtime).joinToString("\t")
+                },
+            )
+        }
     }
 
     Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
@@ -117,7 +144,10 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                                 .fillMaxWidth()
                                 .padding(vertical = 3.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (playing) colors.accent.copy(alpha = 0.12f) else Color.Transparent)
+                                .background(
+                                    if (playing) colors.accent.copy(alpha = 0.12f)
+                                    else Color.Transparent,
+                                )
                                 .clickable { onPlay(files, index) }
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -126,7 +156,7 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                             Box(
                                 Modifier
                                     .size(50.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(com.panclone.app.ui.screen.player.NowPlayingAlbumArtShape.Waved)
                                     .background(colors.cardSecondary),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -152,16 +182,32 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    if (playing) "正在播放" else formatSize(file.size),
+                                    if (playing) "正在播放 · ${formatSize(file.size)}"
+                                    else "第 ${index + 1} 首 · ${formatSize(file.size)}",
                                     color = if (playing) colors.accent else colors.textSecondary,
                                     fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Icon(
-                                if (playing && playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                tint = if (playing) colors.accent else colors.textTertiary,
-                            )
+                            if (playing) {
+                                Text(
+                                    "播放中",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(colors.accent)
+                                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Default.PlayArrow,
+                                    contentDescription = "播放",
+                                    tint = colors.textTertiary,
+                                )
+                            }
                         }
                     }
                     item { Spacer(Modifier.height(150.dp)) }

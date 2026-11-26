@@ -171,6 +171,7 @@ fun AppRoot(
 
             // FAB 显隐：上滑显示、下滑隐藏、静止保持（由文件页滚动方向驱动）
             var fabShown by remember { mutableStateOf(false) }
+            var miniExpand by remember { mutableStateOf(0f) }
 
             val openUploadPicker = {
                 uploadRemoteDir = filesState.path
@@ -277,7 +278,7 @@ fun AppRoot(
                                 screen = Screen.AUDIO
                             },
                             onDismissed = {},
-                            onExpandProgress = {},
+                            onExpandProgress = { miniExpand = it },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth(0.92f)
