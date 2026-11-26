@@ -34,7 +34,7 @@ class PlayerViewModel : ViewModel() {
 
     fun load(file: PanFile) {
         _state.value = PlayerUiState(title = file.name, preparing = true)
-        startPositionMs = app.session.let { prefsProgress(file.fsId) }
+        startPositionMs = 0L
         viewModelScope.launch {
             when (val r = repo.dlink(file.path)) {
                 is FileRepository.Result.Ok -> {
@@ -49,14 +49,7 @@ class PlayerViewModel : ViewModel() {
 
     fun rememberProgress(position: Long, duration: Long) { /* 由 saveProgress 落盘 */ }
 
-    fun saveProgress(position: Long, duration: Long) {
-        if (duration > 0 && position > 0) {
-            app.getSharedPreferences("progress", 0)
-                .edit()
-                .putLong("pos_$currentFsId", position)
-                .apply()
-        }
-    }
+    fun saveProgress(position: Long, duration: Long) { /* 视频不再保存进度 */ }
 
     private var currentFsId: Long = 0L
 

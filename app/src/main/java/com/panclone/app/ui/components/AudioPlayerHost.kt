@@ -2,6 +2,7 @@ package com.panclone.app.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,10 +37,13 @@ fun AudioPlayerHost(
     val touchSlop = LocalViewConfiguration.current.touchSlop
     var heightPx by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
-    val anim = remember { Animatable(0f) }
-    var dragging by remember { mutableFloatStateOf(0f) }
+    val anim = remember { Animatable(heightPx) }
+    val enterAnim = remember { Animatable(0f) }
 
     LaunchedEffect(anim.value) { offsetY = anim.value.coerceAtLeast(0f) }
+    LaunchedEffect(Unit) {
+        enterAnim.animateTo(1f, tween(260))
+    }
 
     val thresholdPx = (heightPx * 0.22f).coerceAtLeast(120f)
     val progress = if (heightPx > 0f) (offsetY / heightPx).coerceIn(0f, 1f) else 0f
@@ -51,7 +55,10 @@ fun AudioPlayerHost(
             .onSizeChanged { heightPx = it.height.toFloat() }
             .graphicsLayer {
                 translationY = offsetY
-                alpha = 1f - 0.12f * progress
+                val e = enterAnim.value.coerceIn(0f, 1f)
+                alpha = e * (1f - 0.12f * progress)
+                val s = 0.94f + 0.06f * e
+                scaleX = s; scaleY = s
             }
             .clip(RoundedCornerShape(corner))
             .pointerInput(Unit) {
