@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,7 +47,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -173,7 +171,7 @@ fun MyShareScreen(onBack: () -> Unit) {
                 }
                 else -> LazyColumn(
                     Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     itemsIndexed(items, key = { _, it -> it.shareId }) { _, item ->
                         val checked = item.shareId in selected
@@ -228,14 +226,14 @@ private fun ShareCard(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (checked) colors.accent.copy(alpha = 0.10f) else colors.cardBackground)
-            .border(1.dp, colors.separator, RoundedCornerShape(14.dp))
+            .height(60.dp)
+            .clip(RoundedCornerShape(Radius.card))
+            .background(if (checked) colors.accent.copy(alpha = 0.12f) else colors.cardBackground)
             .combinedClickable(
                 onClick = { if (selecting) onSelect() },
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (selecting) {
@@ -244,56 +242,40 @@ private fun ShareCard(
                 onCheckedChange = { onSelect() },
                 colors = CheckboxDefaults.colors(checkedColor = colors.accent),
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(4.dp))
         }
         Image(
             painter = painterResource(icon),
             contentDescription = null,
-            modifier = Modifier.size(36.dp),
+            modifier = Modifier.size(30.dp),
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 item.fileName.ifBlank { item.typicalPath },
                 color = colors.textPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 shareMeta(item),
                 color = colors.textTertiary,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (!selecting) {
-            Spacer(Modifier.width(10.dp))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ShareMiniButton("复制链接", danger = false, onClick = onCopy)
-                ShareMiniButton("取消分享", danger = true, onClick = onCancel)
+            Spacer(Modifier.width(6.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
+                Text("复制链接", color = colors.accent, fontSize = 12.sp,
+                    modifier = Modifier.clickable(onClick = onCopy).padding(horizontal = 4.dp, vertical = 3.dp))
+                Text("取消分享", color = colors.danger, fontSize = 12.sp,
+                    modifier = Modifier.clickable(onClick = onCancel).padding(horizontal = 4.dp, vertical = 3.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun ShareMiniButton(text: String, danger: Boolean, onClick: () -> Unit) {
-    val colors = LocalAppColors.current
-    val fg = if (danger) colors.danger else colors.accent
-    val bg = if (danger) colors.danger.copy(alpha = 0.10f) else colors.accent.copy(alpha = 0.10f)
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = fg, fontSize = 12.sp, maxLines = 1, textAlign = TextAlign.Center)
     }
 }
 

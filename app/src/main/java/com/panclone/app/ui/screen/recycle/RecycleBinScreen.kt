@@ -91,7 +91,7 @@ fun RecycleBinScreen(onBack: () -> Unit) {
     suspend fun load() {
         loading = true; error = ""
         when (val r = repo.recycleList()) {
-            is FileRepository.Result.Ok -> items = r.data
+            is FileRepository.Result.Ok -> items = r.data.sortedByDescending { it.isDirectory }
             is FileRepository.Result.Err -> error = r.message
         }
         loading = false
@@ -277,13 +277,13 @@ fun RecycleBinScreen(onBack: () -> Unit) {
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    item.name,
+                                    wrapName(item.name, 20),
                                     color = colors.textPrimary,
-                                    fontSize = 15.sp,
-                                    maxLines = 1,
+                                    fontSize = 14.sp,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(3.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         if (item.isDirectory) formatRecycleTime(item)
@@ -292,11 +292,22 @@ fun RecycleBinScreen(onBack: () -> Unit) {
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    ExpireChip(recycleExpireText(item))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        recycleExpireText(item),
+                                        color = colors.accent,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                    )
                                 }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                RecycleMiniButton("还原", danger = false) {
+                                    runOp({ repo.recycleRestore(listOf(item.fsId)) }, "已还原「${item.name}」")
+                                }
+                                RecycleMiniButton("删除", danger = true) { confirmDelete = true; selected.clear(); selected.add(item.fsId) }
                             }
                         }
                     }
@@ -359,22 +370,36 @@ private fun formatRecycleTime(item: RecycleItem): String {
 }
 
 private fun recycleExpireText(item: RecycleItem): String {
-    if (item.leftTime <= 0) return "已到期"
+    if (item.leftTime <= 0) return ".已到期"
     val base = if (item.mtime > 0) item.mtime else item.ctime
-    if (base <= 0) return "剩余 ${item.leftTime} 天"
-    return "到期 " + recycleDateFmt.format(Date((base + item.leftTime * 86400L) * 1000))
+    if (base <= 0) return ".剩余 ${item.leftTime} 天"
+    return ".到期" + recycleDateFmt.format(Date((base + item.leftTime * 86400L) * 1000))
 }
 
 @Composable
-private fun ExpireChip(text: String) {
+private fun RecycleMiniButton(text: String, danger: Boolean, onClick: () -> Unit) {
     val colors = LocalAppColors.current
+    val fg = if (danger) colors.danger else colors.accent
+    val bg = if (danger) colors.danger.copy(alpha = 0.12f) else colors.accent.copy(alpha = 0.12f)
     Box(
         Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.accent.copy(alpha = 0.10f))
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = colors.accent, fontSize = 10.sp, maxLines = 1)
+        Text(text, color = fg, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+private fun wrapName(name: String, perLine: Int): String {
+    if (name.length <= perLine) return name
+    return buildString {
+        for (i in name.indices step perLine) {
+            if (i > 0) append('\n')
+            append(name.substring(i, minOf(i + perLine, name.length)))
+        }
     }
 }
 

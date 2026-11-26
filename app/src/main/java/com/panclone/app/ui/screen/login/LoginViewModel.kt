@@ -25,8 +25,9 @@ class LoginViewModel : ViewModel() {
 
     /** 用 cookie 完成登录并校验 */
     fun loginWithCookie(rawCookie: String) {
-        val auth = SessionStore.extractAuth(rawCookie)
-        val effective = if (auth.isNotBlank()) auth else rawCookie.trim()
+        // 保存完整 cookie：gettemplatevariable 取 token 依赖 PANPSC 等 web 会话字段，
+        // 过滤成只剩 BDUSS/STOKEN 会导致验证码取不到 token。
+        val effective = rawCookie.trim()
         if (!effective.contains("BDUSS=")) {
             _state.value = LoginState.Error("Cookie 里没有 BDUSS，请重新复制完整 Cookie")
             return
