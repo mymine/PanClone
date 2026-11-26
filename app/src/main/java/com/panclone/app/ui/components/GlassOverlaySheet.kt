@@ -215,7 +215,7 @@ fun GlassCreateFolderSheet(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                         ) {
-                            if (name.isNotBlank()) onCreate(name.trim())
+                            onCreate(if (name.isBlank()) "新建文件夹" else name.trim())
                         },
                     contentAlignment = Alignment.Center,
                 ) { Text("创建", color = contentColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }

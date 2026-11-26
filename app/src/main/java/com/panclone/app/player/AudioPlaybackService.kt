@@ -15,32 +15,15 @@ import com.panclone.app.R
 /** Media3 原生后台播放服务：音频焦点、锁屏/通知控制和前台服务生命周期交给 MediaSession。 */
 class AudioPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
-    private var resumeOnFocusGain = false
     private lateinit var audioManager: AudioManager
     private val focusListener = object : AudioManager.OnAudioFocusChangeListener {
         override fun onAudioFocusChange(focusChange: Int) {
             val player = session?.player ?: return
-            when (focusChange) {
-                AudioManager.AUDIOFOCUS_GAIN -> {
-                    if (resumeOnFocusGain) {
-                        player.play()
-                        resumeOnFocusGain = false
-                    }
-                    // 也通知 Manager 层恢复
-                    AudioPlaybackManager.onResumeFromFocus()
-                }
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    if (player.isPlaying) {
-                        resumeOnFocusGain = true
-                        player.pause()
-                    }
-                }
-                AudioManager.AUDIOFOCUS_LOSS -> {
-                    // 其他音乐 App 强制停止后可能是永久丢失，记录以便下次继续
-                    if (player.isPlaying) resumeOnFocusGain = true
-                    player.pause()
-                }
+            // 只支持打断暂停，不恢复播放
+            if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+                focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ||
+                focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                player.pause()
             }
         }
     }
