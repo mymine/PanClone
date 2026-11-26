@@ -77,6 +77,10 @@ class FilesViewModel : ViewModel() {
     )
     val state: StateFlow<FilesUiState> = _state.asStateFlow()
     private val scrollPositions = mutableMapOf<Pair<String, ViewMode>, ScrollPosition>()
+    /** 目录快照：后退时若目录未被修改则直接复用，不再请求。 */
+    private val snapshots = mutableMapOf<String, List<PanFile>>()
+    /** 本次会话中被修改过的路径（含其父目录），用于判定能否复用快照。 */
+    private val dirtyPaths = mutableSetOf<String>()
 
     init { load("/") }
 
@@ -116,6 +120,8 @@ class FilesViewModel : ViewModel() {
             when (r) {
                 is FileRepository.Result.Ok -> {
                     val sorted = sortItems(r.data, cur.sortBy, cur.sortAsc)
+                    snapshots[cur.path] = sorted
+                    dirtyPaths.remove(cur.path)
                     _state.value = _state.value.copy(
                         items = sorted, loading = false, refreshing = false,
                         empty = sorted.isEmpty(),
@@ -128,7 +134,14 @@ class FilesViewModel : ViewModel() {
         }
     }
 
+    /** 写操作后作废当前目录快照，保证下次加载拿到真实数据。 */
+    private fun markDirty() {
+        snapshots.remove(_state.value.path)
+        dirtyPaths.add(_state.value.path)
+    }
+
     fun refresh() {
+        markDirty()
         val s = _state.value
         if (s.searching && s.keyword.isNotBlank()) search(s.keyword) else load(s.path, refresh = true)
     }
@@ -139,9 +152,29 @@ class FilesViewModel : ViewModel() {
     }
 
     fun goUp() {
-        val p = _state.value.path
-        if (p == "/") return
-        load(p.substringBeforeLast('/').ifEmpty { "/" })
+        val current = _state.value.path
+        if (current == "/") return
+        val parent = current.substringBeforeLast('/').ifEmpty { "/" }
+        val cached = snapshots[parent]
+        // 父目录没有改动过：直接用快照，避免每次后退都重新请求。
+        if (cached != null && parent !in dirtyPaths) {
+            _state.value = _state.value.copy(
+                path = parent,
+                crumbs = buildCrumbs(parent),
+                items = cached,
+                loading = false,
+                refreshing = false,
+                error = "",
+                empty = cached.isEmpty(),
+                searching = false,
+                keyword = "",
+                selectMode = false,
+                selected = emptySet(),
+                highlightedFsId = null,
+            )
+            return
+        }
+        load(parent)
     }
 
     fun jumpTo(path: String) = load(path)
@@ -235,6 +268,7 @@ class FilesViewModel : ViewModel() {
     fun closeCreate() { _state.value = _state.value.copy(showCreate = false) }
 
     fun createFolder(name: String) {
+        markDirty()
         closeCreate()
         viewModelScope.launch {
             when (val r = repo.createFolder(_state.value.path, name)) {
@@ -245,6 +279,7 @@ class FilesViewModel : ViewModel() {
     }
 
     fun rename(file: PanFile, newName: String) {
+        markDirty()
         viewModelScope.launch {
             when (val r = repo.rename(file.path, newName, file.isDirectory)) {
                 is FileRepository.Result.Ok -> { toast("已重命名"); refresh() }
@@ -254,6 +289,7 @@ class FilesViewModel : ViewModel() {
     }
 
     fun delete(files: List<PanFile>) {
+        markDirty()
         viewModelScope.launch {
             when (val r = repo.delete(files.map { it.path })) {
                 is FileRepository.Result.Ok -> { toast("已删除"); cancelSelect(); refresh() }
@@ -263,6 +299,7 @@ class FilesViewModel : ViewModel() {
     }
 
     fun moveOrCopy(files: List<PanFile>, dest: String, copy: Boolean) {
+        markDirty()
         viewModelScope.launch {
             when (val r = repo.moveOrCopy(files.map { it.path }, dest, copy)) {
                 is FileRepository.Result.Ok -> { toast(if (copy) "已复制" else "已移动"); cancelSelect(); refresh() }
@@ -354,6 +391,7 @@ class FilesViewModel : ViewModel() {
     fun closeDirPicker() { _dirPick.value = DirPickUiState() }
 
     fun confirmDirPicker(dest: String) {
+        markDirty()
         val s = _dirPick.value
         if (!s.visible || s.files.isEmpty()) return
         viewModelScope.launch {

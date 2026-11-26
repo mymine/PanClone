@@ -65,7 +65,7 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
     val cacheFile = remember { java.io.File(context.filesDir, "music_cache.txt") }
 
     LaunchedEffect(Unit) {
-        // 先读本地缓存秒开，再后台扫描更新；避免每次进入都重新遍历网盘。
+        // 先读本地缓存秒开，再后台刷新。
         if (files.isEmpty()) {
             runCatching {
                 cacheFile.readLines()
@@ -85,33 +85,30 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
         }
         error = ""
         val repo = FileRepository(App.instance.api)
-        val found = mutableListOf<PanFile>()
-        val queue = ArrayDeque(listOf("/"))
-        val visited = mutableSetOf("/")
-        // 逐层扫描（最多 200 个目录），音频通常散在多个文件夹里，只扫根目录会得到空列表。
-        while (queue.isNotEmpty() && visited.size < 200) {
-            val dir = queue.removeFirst()
-            when (val result = repo.list(dir, num = 200, order = "name")) {
-                is FileRepository.Result.Ok -> result.data.forEach { item ->
-                    if (item.isDirectory) {
-                        if (visited.add(item.path) && !item.path.startsWith("/.Trash")) queue.addLast(item.path)
-                    } else if (item.name.substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS) {
-                        found += item
-                    }
+        // 与文件页搜索同源：/api/search 带 recursion=1 能覆盖整盘，
+        // 而逐目录 /api/list 会漏掉深层目录里的音频。
+        val hits = linkedMapOf<Long, PanFile>()
+        for (keyword in AUDIO_KEYWORDS) {
+            when (val r = repo.search(keyword, "/")) {
+                is FileRepository.Result.Ok -> r.data.forEach { item ->
+                    val ext = item.name.substringAfterLast('.', "").lowercase()
+                    if (!item.isDirectory && ext in AUDIO_EXTENSIONS) hits[item.fsId] = item
                 }
-                is FileRepository.Result.Err -> if (dir == "/") error = result.message
+                is FileRepository.Result.Err -> if (error.isBlank()) error = r.message
             }
         }
-        val sorted = found.sortedBy { it.name.lowercase() }
-        files = sorted
-        loading = false
-        runCatching {
-            cacheFile.writeText(
-                sorted.joinToString("\n") {
-                    listOf(it.fsId, it.path, it.name, it.size, it.mtime).joinToString("\t")
-                },
-            )
+        val sorted = hits.values.sortedBy { it.name.lowercase() }
+        if (sorted.isNotEmpty()) {
+            files = sorted
+            runCatching {
+                cacheFile.writeText(
+                    sorted.joinToString("\n") {
+                        listOf(it.fsId, it.path, it.name, it.size, it.mtime).joinToString("\t")
+                    },
+                )
+            }
         }
+        loading = false
     }
 
     Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
@@ -218,3 +215,6 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
 }
 
 private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma")
+
+/** 逐关键词搜索，覆盖常见音频扩展名；每个关键词一次请求，结果按 fsId 去重。 */
+private val AUDIO_KEYWORDS = listOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma")

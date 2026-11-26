@@ -71,7 +71,7 @@ private val AUDIO_EXTS = setOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape",
 
 // 底栏图标：官方百度网盘 App 资源（nor 默认灰版 / pre 选中蓝版）；
 // 「我的」显示登录后的真实头像。
-private fun buildNavItems(avatarUrl: String?) = listOf(
+private fun buildNavItems(avatarUrl: String?, musicArtwork: Any? = null) = listOf(
     NavItem(
         "文件",
         iconRes = com.panclone.app.R.drawable.tab_file_nor,
@@ -85,6 +85,7 @@ private fun buildNavItems(avatarUrl: String?) = listOf(
     NavItem(
         "音乐",
         icon = IosIcons.Music,
+        spinningArtwork = musicArtwork,
     ),
     NavItem(
         "我的",
@@ -171,7 +172,6 @@ fun AppRoot(
 
             // FAB 显隐：上滑显示、下滑隐藏、静止保持（由文件页滚动方向驱动）
             var fabShown by remember { mutableStateOf(false) }
-            var miniExpand by remember { mutableStateOf(0f) }
 
             val openUploadPicker = {
                 uploadRemoteDir = filesState.path
@@ -278,7 +278,6 @@ fun AppRoot(
                                 screen = Screen.AUDIO
                             },
                             onDismissed = {},
-                            onExpandProgress = { miniExpand = it },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth(0.92f)
@@ -287,8 +286,10 @@ fun AppRoot(
                     }
 
                     if (!(tab == 0 && filesState.selectMode)) {
+                        // 只有真实取到专辑封面才在底栏音乐位显示旋转封面。
+                        val nowPlayingArtwork: Any? = playbackArtwork[playback.mediaId]
                         LiquidGlassTabBar(
-                            items = buildNavItems(avatarUrl),
+                            items = buildNavItems(avatarUrl, nowPlayingArtwork),
                             selectedIndex = tab,
                             backdrop = pageBackdrop,
                             onSelected = { tab = it },

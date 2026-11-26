@@ -92,9 +92,6 @@ fun FloatingActionFab(
                             blur(8.dp.toPx())
                             lens(24.dp.toPx(), 24.dp.toPx())
                         },
-                        highlight = null,
-                        shadow = null,
-                        innerShadow = null,
                         onDrawSurface = { drawRect(container) },
                     )
                     .padding(6.dp),
@@ -126,9 +123,6 @@ fun FloatingActionFab(
                         blur(8.dp.toPx())
                         lens(24.dp.toPx(), 24.dp.toPx())
                     },
-                    highlight = null,
-                    shadow = null,
-                    innerShadow = null,
                     onDrawSurface = { drawRect(container) },
                 )
                 .clickable(

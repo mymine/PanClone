@@ -94,6 +94,8 @@ data class NavItem(
     @androidx.annotation.DrawableRes val iconResSelected: Int? = null,
     /** 非空时该 tab 显示真实头像（如「我的」） */
     val avatarUrl: String? = null,
+    /** 非空且真实存在专辑封面时，该 tab 用旋转封面替代图标（如「音乐」）。 */
+    val spinningArtwork: Any? = null,
 )
 
 /**
@@ -410,6 +412,13 @@ private fun RowScope.LiquidTabItem(
                     )
                 }
                 // 官方 nor 图标（灰色单色）+ 主题 tint：选中蓝、未选中灰
+                // 音乐位：只有拿到真实专辑封面才替换为旋转封面；否则保持普通图标。
+                item.spinningArtwork != null -> com.panclone.app.ui.components.RotatingAlbumArt(
+                    model = item.spinningArtwork,
+                    isPlaying = com.panclone.app.player.AudioPlaybackManager.state.value.isPlaying,
+                    size = 26.dp,
+                    modifier = mod,
+                )
                 item.iconRes != null -> Icon(
                     painter = androidx.compose.ui.res.painterResource(item.iconRes),
                     contentDescription = item.label,
