@@ -302,11 +302,11 @@ private fun openDownloaded(ctx: android.content.Context, path: String) {
         }
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
             .setDataAndType(uri, mime)
-            .setClipData(android.content.ClipData.newRawUri(file.name, uri))
-            .addFlags(
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    android.content.Intent.FLAG_ACTIVITY_NEW_TASK,
-            )
+        intent.clipData = android.content.ClipData.newRawUri(file.name, uri)
+        intent.addFlags(
+            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_ACTIVITY_NEW_TASK,
+        )
 
         val handlers = ctx.packageManager.queryIntentActivities(
             intent,
