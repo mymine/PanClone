@@ -54,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -127,8 +126,7 @@ fun AudioPlayerScreen(
             .offset { androidx.compose.ui.unit.IntOffset(0, dragOffset.value.toInt()) }
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
-                    onVerticalDrag = { change, amount ->
-                        change.consume()
+                    onVerticalDrag = { _, amount ->
                         scope.launch { dragOffset.snapTo((dragOffset.value + amount).coerceAtLeast(0f)) }
                     },
                     onDragEnd = {
