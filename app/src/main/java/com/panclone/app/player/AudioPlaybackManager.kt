@@ -110,8 +110,8 @@ object AudioPlaybackManager {
                     }
                 })
                 publish()
-                if (resumeOnFocusGain && player.mediaItemCount > 0) {
-                    player.play()
+                if (resumeOnFocusGain && mediaController.mediaItemCount > 0) {
+                    mediaController.play()
                     resumeOnFocusGain = false
                 }
             }.onFailure {
