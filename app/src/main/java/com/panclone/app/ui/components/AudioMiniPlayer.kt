@@ -123,7 +123,7 @@ fun AudioMiniPlayer(
             }
             .clickable {
                 scope.launch {
-                    launching.animateTo(1f, spring(0f, 220f))
+                    launching.animateTo(1f, tween(220))
                     onOpen()
                 }
             },

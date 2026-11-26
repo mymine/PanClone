@@ -329,7 +329,7 @@ class FilesViewModel : ViewModel() {
                     val d = r.data
                     _share.value = _share.value.copy(
                         creating = false, done = true,
-                        shareId = d.shareId, link = d.link, pwd = d.pwd,
+                        shareId = d.shareId, link = d.link, pwd = d.pwd.ifBlank { pwd },
                         qrcodeUrl = d.qrcodeUrl.ifBlank {
                             if (d.shortUrl.isNotBlank())
                                 "https://pan.baidu.com/api/wechat/qrcode?shorturl=${d.shortUrl}&clienttype=0&channel=chunlei&pwd=$pwd"

@@ -252,7 +252,7 @@ fun AppRoot(
                         }
                     }
 
-                    if (miniVisible && screen == Screen.MAIN) {
+                    if (miniVisible) {
                         val currentFile = playback.queue.firstOrNull { it.fsId == playback.mediaId }
                         val art: Any? = playbackArtwork[playback.mediaId] ?: currentFile?.let(::thumbUrlOf)
                         AudioMiniPlayer(
@@ -277,7 +277,7 @@ fun AppRoot(
                         )
                     }
 
-                    if (!(tab == 0 && filesState.selectMode) && screen == Screen.MAIN) {
+                    if (!(tab == 0 && filesState.selectMode)) {
                         LiquidGlassTabBar(
                             items = buildNavItems(avatarUrl),
                             selectedIndex = tab,

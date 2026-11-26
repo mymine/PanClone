@@ -169,6 +169,11 @@ fun FilesScreen(
         if (file.isDirectory) vm.enter(file) else onOpenFile(file, state.items)
     }
 
+    // 子目录内悬浮按钮常显；回到根目录恢复按滚动方向显隐。
+    LaunchedEffect(state.path) {
+        onFabVisibility(state.path != "/")
+    }
+
     LaunchedEffect(state.path, state.viewMode, state.loading, state.highlightedFsId) {
         if (!state.loading && !state.searching && state.items.isNotEmpty()) {
             val targetIndex = state.highlightedFsId?.let { id ->
@@ -209,8 +214,9 @@ fun FilesScreen(
     }
 
     // 返回（PanNative 逻辑）：键盘开着→系统收起；多选→取消；搜索→退出；子目录→上级
-    BackHandler(enabled = showSort || state.selectMode || state.path != "/" || state.searching) {
+    BackHandler(enabled = renameTarget != null || showSort || state.selectMode || state.path != "/" || state.searching) {
         when {
+            renameTarget != null -> renameTarget = null
             showSort -> showSort = false
             state.selectMode -> vm.cancelSelect()
             state.searching -> { keyword = ""; focusManager.clearFocus(); vm.setSearching(false) }
