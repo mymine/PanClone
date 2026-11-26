@@ -138,6 +138,10 @@ object IosIcons {
     }
 
     /** 我的：头像轮廓（头 + 肩） */
+    /** 音乐标签页：直接用 Material 内置白键图标，不额外引入图标资源。 */
+    val Music: ImageVector
+        get() = androidx.compose.material.icons.Icons.Default.MusicNote
+
     val Mine: ImageVector by lazy {
         Builder(
             name = "Mine",

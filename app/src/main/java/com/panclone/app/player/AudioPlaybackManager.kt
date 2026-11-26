@@ -18,7 +18,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,8 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -73,7 +70,6 @@ object AudioPlaybackManager {
     private var generation = 0L
     private var initialized = false
     private var queueFiles: List<PanFile> = emptyList()
-    private var prefetchCursor = 0
 
     fun initialize(context: Context) {
         if (initialized) return
@@ -128,7 +124,6 @@ object AudioPlaybackManager {
         queueJob?.cancel()
         queueFiles = files
         val start = startIndex.coerceIn(files.indices)
-        prefetchCursor = start
         _state.value = _state.value.copy(
             queue = files,
             index = start,
@@ -145,48 +140,29 @@ object AudioPlaybackManager {
                 return@launch
             }
 
-            // 先只放可播放的曲目，紧接着补后面两首，让队列立刻有“下一首”。
-            val heads = nextFiles(start, 2)
-            val semaphore = Semaphore(2)
-            coroutineScope {
-                heads.map { file ->
-                    launch(Dispatchers.IO) {
-                        semaphore.withPermit {
-                            if (thisRun != generation) return@withPermit
-                            if (resolveUrl(file).isNotBlank()) {
-                                ensureArtwork(file, urls.getValue(file.fsId))
-                                withContext(Dispatchers.Main) {
-                                    if (thisRun == generation) {
-                                        val c = controller ?: return@withContext
-                                        c.addMediaItem(mediaItem(file))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (thisRun != generation) return@launch
-
-            // 先起播当前曲；后面的预取在 addMediaItem 时自然扩展队列。
+            // 起播当前曲。
             player.setMediaItem(mediaItem(current))
             player.prepare()
             player.play()
             publish()
             ensureArtwork(current, currentUrl)
 
-            // 继续按播放方向补满后续曲目。
-            val remaining = files.drop(start + 1)
-            coroutineScope {
-                remaining.forEach { file ->
-                    launch(Dispatchers.IO) {
-                        if (thisRun != generation) return@launch
-                        if (resolveUrl(file).isNotBlank()) {
-                            ensureArtwork(file, urls.getValue(file.fsId))
-                            withContext(Dispatchers.Main) {
-                                if (thisRun == generation) appendIfMissing(file)
-                            }
-                        }
+            // 后面 2 首先补齐：队列长度 >= 2，通知栏与迷你条的“下一首”才存在。
+            for (file in nextFiles(start, 2)) {
+                if (thisRun != generation) return@launch
+                if (resolveUrl(file).isNotBlank()) {
+                    ensureArtwork(file, urls.getValue(file.fsId))
+                    appendIfMissing(file)
+                }
+            }
+
+            // 其余曲目在播放中逐首补，避免一次性几十个请求。
+            for (file in files.drop(start + 1)) {
+                if (thisRun != generation) return@launch
+                if (resolveUrl(file).isNotBlank()) {
+                    ensureArtwork(file, urls.getValue(file.fsId))
+                    withContext(Dispatchers.Main) {
+                        if (thisRun == generation) appendIfMissing(file)
                     }
                 }
             }

@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import androidx.compose.material.icons.outlined.MusicNote
 import com.panclone.app.App
 import com.panclone.app.player.AudioPlaybackManager
 import com.panclone.app.data.ShareLinkRequest
@@ -87,7 +86,7 @@ private fun buildNavItems(avatarUrl: String?) = listOf(
     ),
     NavItem(
         "音乐",
-        icon = MusicNote,
+        icon = com.panclone.app.ui.components.IosIcons.Music,
     ),
     NavItem(
         "我的",
