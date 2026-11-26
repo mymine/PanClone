@@ -57,6 +57,8 @@ import com.panclone.app.ui.screen.music.MusicScreen
 import com.panclone.app.ui.screen.player.AudioPlayerScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
 import com.panclone.app.ui.screen.preview.PreviewScreen
+import com.panclone.app.ui.screen.recycle.RecycleBinScreen
+import com.panclone.app.ui.screen.myshare.MyShareScreen
 import com.panclone.app.ui.screen.settings.SettingsScreen
 import com.panclone.app.ui.screen.transfer.TransferScreen
 import com.panclone.app.ui.theme.LocalAppColors
@@ -65,7 +67,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO, LOCAL_PICKER }
+private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO, LOCAL_PICKER, RECYCLE, MYSHARE }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
@@ -117,7 +119,7 @@ fun AppRoot(
     val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
     val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
 
-    BackHandler(enabled = screen == Screen.PREVIEW || screen == Screen.AUDIO) {
+    BackHandler(enabled = screen == Screen.PREVIEW || screen == Screen.AUDIO || screen == Screen.RECYCLE || screen == Screen.MYSHARE) {
         screen = Screen.MAIN
     }
 
@@ -129,6 +131,8 @@ fun AppRoot(
             initialIndex = previewIndex,
             onBack = { screen = Screen.MAIN },
         )
+        Screen.RECYCLE -> RecycleBinScreen(onBack = { screen = Screen.MAIN })
+        Screen.MYSHARE -> MyShareScreen(onBack = { screen = Screen.MAIN })
         Screen.LOCAL_PICKER -> LocalFilePickerScreen(
             mode = localPickerMode,
             onCancel = { screen = Screen.MAIN },
@@ -232,7 +236,11 @@ fun AppRoot(
                                 )
                             }
                             else -> Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
-                                SettingsScreen(onThemeModeChange = onThemeModeChange)
+                                SettingsScreen(
+                                    onThemeModeChange = onThemeModeChange,
+                                    onOpenRecycleBin = { screen = Screen.RECYCLE },
+                                    onOpenMyShare = { screen = Screen.MYSHARE },
+                                )
                             }
                         }
                     }

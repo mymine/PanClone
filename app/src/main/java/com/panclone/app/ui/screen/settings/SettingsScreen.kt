@@ -59,6 +59,8 @@ import com.panclone.app.util.formatSize
 @Composable
 fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
+    onOpenRecycleBin: () -> Unit = {},
+    onOpenMyShare: () -> Unit = {},
     vm: SettingsViewModel = viewModel(),
 ) {
     val colors = LocalAppColors.current
@@ -157,6 +159,16 @@ fun SettingsScreen(
                 },
                 showChevron = true,
             ) { showThemeSheet = true }
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        // 回收站 / 分享记录
+        GroupTitle("管理")
+        GroupCard {
+            SettingRow(title = "回收站", value = "", showChevron = true) { onOpenRecycleBin() }
+            Hairline()
+            SettingRow(title = "分享记录", value = "", showChevron = true) { onOpenMyShare() }
         }
 
     }

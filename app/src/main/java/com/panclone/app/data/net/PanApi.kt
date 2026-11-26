@@ -1,10 +1,17 @@
 package com.panclone.app.data.net
 
+import com.panclone.app.data.model.CategoryListResponse
 import com.panclone.app.data.model.FileListResponse
 import com.panclone.app.data.model.QuotaResponse
+import com.panclone.app.data.model.RecycleListResponse
+import com.panclone.app.data.model.ShareRecordResponse
 import com.panclone.app.data.model.ShareResponse
 import com.panclone.app.data.model.SimpleResponse
+import com.panclone.app.data.model.TemplateVariableResponse
 import com.panclone.app.data.model.UserInfoResponse
+import com.panclone.app.data.model.VerifyActionResponse
+import com.panclone.app.data.model.VerifyApiResponse
+import com.panclone.app.data.model.VerifyPublicKey
 import com.panclone.app.data.model.VipQueryResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -128,6 +135,7 @@ class PanApi(private val cookieProvider: () -> String) {
         111 -> "登录已失效"
         31045 -> "user not exists"
         31066 -> "文件不存在"
+        132 -> "需要短信验证身份"
         31180 -> "文件名包含非法字符"
         31181 -> "文件已存在"
         8001 -> "操作受限：文件可能被占用或正在传输，请稍后重试"
@@ -423,10 +431,232 @@ class PanApi(private val cookieProvider: () -> String) {
         val text = postQ(
             "/share/cancel",
             mapOf("app_id" to APP_ID, "channel" to "chunlei", "clienttype" to "0", "web" to "1", "bdstoken" to bdstoken()),
-            mapOf("shareIdList" to shareIds.joinToString(",", "[", "]")),
+            // 网页版抓包确认字段名是 shareid_list（原 shareIdList 是错的）
+            mapOf("shareid_list" to shareIds.joinToString(",", "[", "]")),
         )
         return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
     }
+
+    // ---------------- 音频分类列表（网页版 /api/categorylist） ----------------
+
+    /** 按分类一次取 100 条文件；category=2 即音频。分页用 page 递增。 */
+    suspend fun categoryList(category: Int, page: Int = 1, num: Int = 100): CategoryListResponse {
+        val text = get(
+            "/api/categorylist",
+            mapOf(
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "web" to "1",
+                "channel" to "chunlei",
+                "order" to "time",
+                "desc" to "1",
+                "num" to num.toString(),
+                "page" to page.toString(),
+                "category" to category.toString(),
+            ),
+        )
+        return parse<CategoryListResponse>(text)
+            ?: CategoryListResponse(errno = -1, showMsg = if (text.isBlank()) "网络请求失败" else "响应解析失败")
+    }
+
+    // ---------------- 回收站（网页版 /api/recycle/*） ----------------
+
+    suspend fun recycleList(page: Int = 1, num: Int = 100): RecycleListResponse {
+        val text = get(
+            "/api/recycle/list/",
+            mapOf(
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "num" to num.toString(),
+                "page" to page.toString(),
+                "web" to "1",
+            ),
+        )
+        return parse<RecycleListResponse>(text)
+            ?: RecycleListResponse(errno = -1, showMsg = "响应解析失败")
+    }
+
+    /** 还原回收站文件；fidlist 是 fs_id 数组字符串。返回 errno=132 表示需要风控验证。 */
+    suspend fun recycleRestore(fsIds: List<Long>): SimpleResponse = recycleOperate("restore", fsIds)
+
+    /** 彻底删除回收站文件。 */
+    suspend fun recycleDelete(fsIds: List<Long>): SimpleResponse = recycleOperate("delete", fsIds)
+
+    /** 清空回收站（无 fidlist）。 */
+    suspend fun recycleClear(): SimpleResponse = recycleOperate("clear", emptyList())
+
+    private suspend fun recycleOperate(opera: String, fsIds: List<Long>): SimpleResponse {
+        val token = bdstoken()
+        val query = mutableMapOf(
+            "channel" to "chunlei",
+            "bdstoken" to token,
+        )
+        // 网页版：clear 无 async；delete/restore 带 async=1
+        if (opera != "clear") query["async"] = "1"
+        val path = when (opera) {
+            "restore" -> "/api/recycle/restore"
+            "delete" -> "/api/recycle/delete"
+            else -> "/api/recycle/clear?async=1"
+        }
+        val body = if (opera == "clear") emptyMap()
+            else mapOf("fidlist" to fsIds.joinToString(",", "[", "]"))
+        val text = postQ(path, query, body)
+        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "响应解析失败")
+    }
+
+    // ---------------- 分享记录（网页版 /share/record） ----------------
+
+    /** 我的分享记录；order=ctime desc=1。 */
+    suspend fun shareRecord(page: Int = 1, num: Int = 100): ShareRecordResponse {
+        val text = get(
+            "/share/record",
+            mapOf(
+                "channel" to "chunlei",
+                "clienttype" to "0",
+                "app_id" to APP_ID,
+                "num" to num.toString(),
+                "page" to page.toString(),
+                "web" to "1",
+                "order" to "ctime",
+                "desc" to "1",
+                "is_batch" to "1",
+            ),
+        )
+        return parse<ShareRecordResponse>(text)
+            ?: ShareRecordResponse(errno = -1, showMsg = "响应解析失败")
+    }
+
+    // ==================== 风控强制验证（errno=132） ====================
+
+    private val PASSPORT = "https://passport.baidu.com"
+
+    /** 取完整模板变量（bdstoken + token），token 用于 passport 强制验证。 */
+    suspend fun templateVariables(): TemplateVariables {
+        val text = runCatching {
+            val u = "$BASE/api/gettemplatevariable".toHttpUrl().newBuilder().apply {
+                addQueryParameter("fields", "[\"bdstoken\",\"token\",\"uk\"]")
+                addQueryParameter("clienttype", "0")
+                addQueryParameter("app_id", APP_ID)
+                addQueryParameter("web", "1")
+            }.build().toString()
+            client.newCall(
+                Request.Builder().url(u)
+                    .header("User-Agent", UA_WEB)
+                    .header("Cookie", auth())
+                    .header("Referer", "$BASE/disk/home")
+                    .get().build()
+            ).execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+        return parse<TemplateVariableResponse>(text)?.result ?: TemplateVariables()
+    }
+
+    /** passport 通用 jsonp GET（用 OkHttp 抓 {} 内 JSON） */
+    private suspend fun passportGet(url: String, params: Map<String, String>): String =
+        withContext(Dispatchers.IO) {
+            val builder = url.toHttpUrl().newBuilder()
+            params.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+            runCatching {
+                client.newCall(
+                    Request.Builder().url(builder.build().toString())
+                        .header("User-Agent", UA_WEB)
+                        .header("Cookie", auth())
+                        .header("Referer", "$BASE/disk/home")
+                        .get().build()
+                ).execute().use { it.body?.string().orEmpty() }
+            }.getOrDefault("")
+        }
+
+    /** 取可用验证方式。errno=110000 表示成功。 */
+    suspend fun verifyGetApi(token: String): VerifyApiResponse {
+        val text = passportGet(
+            "$PASSPORT/v2/sapi/authwidgetverify",
+            mapOf(
+                "bankcheck" to "1",
+                "action" to "getapi",
+                "authtoken" to token,
+                "jsonp" to "1",
+                "apiver" to "v3",
+                "tpl" to "netdisk",
+                "subpro" to "netdisk_web",
+            ),
+        )
+        return parse<VerifyApiResponse>(cleanJsonp(text))
+            ?: VerifyApiResponse(errno = -1, msg = "获取验证方式失败")
+    }
+
+    /** 发送短信验证码到绑定手机（type=mobile）。 */
+    suspend fun verifySendSms(token: String): VerifyActionResponse {
+        val text = passportGet(
+            "$PASSPORT/v2/sapi/authwidgetverify",
+            mapOf(
+                "action" to "send",
+                "type" to "mobile",
+                "authtoken" to token,
+                "jsonp" to "1",
+                "apiver" to "v3",
+                "tpl" to "netdisk",
+                "subpro" to "netdisk_web",
+            ),
+        )
+        return parse<VerifyActionResponse>(cleanJsonp(text))
+            ?: VerifyActionResponse(errno = -1, msg = "发送验证码失败")
+    }
+
+    /** 取 RSA 公钥（短信验证码需加密提交）。 */
+    suspend fun verifyPublicKey(): VerifyPublicKey {
+        val text = passportGet("$PASSPORT/v2/getpublickey", mapOf("jsonp" to "1"))
+        return parse<VerifyPublicKey>(cleanJsonp(text)) ?: VerifyPublicKey()
+    }
+
+    /** 提交短信验证码（vcode 需 RSA 加密）。errno=110000 成功。 */
+    suspend fun verifyCheckSms(token: String, encryptedVcode: String, rsakey: String): VerifyActionResponse {
+        val text = passportGet(
+            "$PASSPORT/v2/sapi/authwidgetverify",
+            mapOf(
+                "action" to "check",
+                "type" to "mobile",
+                "authtoken" to token,
+                "vcode" to encryptedVcode,
+                "rsakey" to rsakey,
+                "jsonp" to "1",
+                "apiver" to "v3",
+                "tpl" to "netdisk",
+                "subpro" to "netdisk_web",
+            ),
+        )
+        return parse<VerifyActionResponse>(cleanJsonp(text))
+            ?: VerifyActionResponse(errno = -1, msg = "验证失败")
+    }
+
+    /** 验证通过后写入会话（关键步骤），之后重试原操作即可成功。 */
+    suspend fun verifyCommitAuth(): SimpleResponse {
+        val text = get(
+            "/api/report/user",
+            mapOf("action" to "sapi_auth", "clienttype" to "0", "app_id" to APP_ID, "web" to "1"),
+        )
+        return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "验证写入失败")
+    }
+
+    /** 去掉 jsonp 包装 callback(...) 得到纯 JSON。 */
+    private fun cleanJsonp(text: String): String {
+        val t = text.trim()
+        val start = t.indexOf('(')
+        val end = t.lastIndexOf(')')
+        return if (start >= 0 && end > start) t.substring(start + 1, end) else t
+    }
+
+    /** RSA 公钥加密（PKCS1 v1.5，base64 输出），用于短信验证码。 */
+    fun rsaEncrypt(plain: String, pubkey: String): String = runCatching {
+        val clean = pubkey
+            .replace("-----BEGIN PUBLIC KEY-----", "")
+            .replace("-----END PUBLIC KEY-----", "")
+            .replace("\s".toRegex(), "")
+        val spec = java.security.spec.X509EncodedKeySpec(android.util.Base64.decode(clean, android.util.Base64.DEFAULT))
+        val key = java.security.KeyFactory.getInstance("RSA").generatePublic(spec)
+        val cipher = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+        android.util.Base64.encodeToString(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)), android.util.Base64.NO_WRAP)
+    }.getOrDefault("")
 
 
     // ---------------- 下载直链（PCS locatedownload，实测全链路通过） ----------------

@@ -1,6 +1,8 @@
 package com.panclone.app.data.repo
 
 import com.panclone.app.data.model.PanFile
+import com.panclone.app.data.model.RecycleItem
+import com.panclone.app.data.model.ShareRecord
 import com.panclone.app.data.model.ShareResponse
 import com.panclone.app.data.net.PanApi
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +83,65 @@ class FileRepository(private val api: PanApi) {
     suspend fun dlink(path: String): Result<String> = withContext(Dispatchers.IO) {
         val url = api.locatedownload(path)
         if (url.isNotBlank()) Result.Ok(url) else Result.Err("获取直链失败")
+    }
+
+    // ==================== 音频分类列表 ====================
+
+    /** category=2 音频；分页抓取直到不足 num 或超限。 */
+    suspend fun audioList(maxPages: Int = 10): Result<List<PanFile>> = withContext(Dispatchers.IO) {
+        val all = linkedMapOf<Long, PanFile>()
+        var lastError = ""
+        for (page in 1..maxPages) {
+            val resp = api.categoryList(category = 2, page = page, num = 100)
+            when {
+                resp.errno == 0 -> {
+                    resp.list.forEach { all[it.fsId] = it }
+                    if (resp.list.size < 100) break
+                }
+                else -> {
+                    lastError = api.errnoMessage(resp.errno, resp.showMsg)
+                    if (all.isEmpty()) return@withContext Result.Err(lastError, api.isAuthError(resp.errno))
+                    else break
+                }
+            }
+        }
+        Result.Ok(all.values.sortedBy { it.name.lowercase() })
+    }
+
+    // ==================== 回收站 ====================
+
+    suspend fun recycleList(): Result<List<RecycleItem>> = withContext(Dispatchers.IO) {
+        val resp = api.recycleList()
+        if (resp.errno == 0) Result.Ok(resp.list)
+        else Result.Err(api.errnoMessage(resp.errno, resp.showMsg), api.isAuthError(resp.errno))
+    }
+
+    suspend fun recycleRestore(ids: List<Long>): Result<Unit> = withContext(Dispatchers.IO) {
+        val r = api.recycleRestore(ids)
+        if (r.errno == 0) Result.Ok(Unit) else Result.Err(api.errnoMessage(r.errno, r.showMsg), r.errno == 132)
+    }
+
+    suspend fun recycleDelete(ids: List<Long>): Result<Unit> = withContext(Dispatchers.IO) {
+        val r = api.recycleDelete(ids)
+        if (r.errno == 0) Result.Ok(Unit) else Result.Err(api.errnoMessage(r.errno, r.showMsg), r.errno == 132)
+    }
+
+    suspend fun recycleClear(): Result<Unit> = withContext(Dispatchers.IO) {
+        val r = api.recycleClear()
+        if (r.errno == 0) Result.Ok(Unit) else Result.Err(api.errnoMessage(r.errno, r.showMsg), r.errno == 132)
+    }
+
+    // ==================== 分享记录 ====================
+
+    suspend fun shareRecords(): Result<List<ShareRecord>> = withContext(Dispatchers.IO) {
+        val resp = api.shareRecord()
+        if (resp.errno == 0) Result.Ok(resp.list)
+        else Result.Err(api.errnoMessage(resp.errno, resp.showMsg), api.isAuthError(resp.errno))
+    }
+
+    suspend fun cancelShare(ids: List<Long>): Result<Unit> = withContext(Dispatchers.IO) {
+        val r = api.cancelShare(ids)
+        if (r.errno == 0) Result.Ok(Unit) else Result.Err(api.errnoMessage(r.errno, r.showMsg), api.isAuthError(r.errno))
     }
 
     companion object {

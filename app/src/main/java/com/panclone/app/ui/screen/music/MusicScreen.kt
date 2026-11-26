@@ -81,8 +81,8 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
     var scanTick by remember { mutableStateOf(0) }
 
     LaunchedEffect(scanTick) {
+        // 启动先用缓存秒开；手动刷新(scTick>0)强制回源。
         if (scanTick == 0) {
-            // 有缓存就直接用，绝不自动回源。
             val cached = withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     cacheFile.readLines()
@@ -107,31 +107,25 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
             }
         }
 
-        // 无缓存或手动下拉：后台全盘搜索一次并写缓存。
+        // 用网页版分类接口：/api/categorylist?category=2，一次拿全，比逐关键词 search 快得多。
         error = ""
         val repo = FileRepository(App.instance.api)
-        val hits = linkedMapOf<Long, PanFile>()
-        // /api/search 带 recursion=1，能覆盖深层目录；逐目录 /api/list 会漏。
-        for (keyword in AUDIO_KEYWORDS) {
-            when (val r = repo.search(keyword, "/")) {
-                is FileRepository.Result.Ok -> r.data.forEach { item ->
-                    val ext = item.name.substringAfterLast('.', "").lowercase()
-                    if (!item.isDirectory && ext in AUDIO_EXTENSIONS) hits[item.fsId] = item
+        when (val r = repo.audioList()) {
+            is FileRepository.Result.Ok -> {
+                val sorted = r.data
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        cacheFile.writeText(
+                            sorted.joinToString("\n") {
+                                listOf(it.fsId, it.path, it.name, it.size, it.mtime).joinToString("\t")
+                            },
+                        )
+                    }
                 }
-                is FileRepository.Result.Err -> if (error.isBlank()) error = r.message
+                files = sorted
             }
+            is FileRepository.Result.Err -> error = r.message
         }
-        val sorted = hits.values.sortedBy { it.name.lowercase() }
-        withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                cacheFile.writeText(
-                    sorted.joinToString("\n") {
-                        listOf(it.fsId, it.path, it.name, it.size, it.mtime).joinToString("\t")
-                    },
-                )
-            }
-        }
-        files = sorted
         loading = false
     }
 
@@ -267,10 +261,5 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
         }
     }
 }
-
-private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma")
-
-/** 逐关键词搜索，覆盖常见音频扩展名；每个关键词一次请求，结果按 fsId 去重。 */
-private val AUDIO_KEYWORDS = listOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma")
 
 /** 下拉刷新：触发距离与保持高度（px）。 */
