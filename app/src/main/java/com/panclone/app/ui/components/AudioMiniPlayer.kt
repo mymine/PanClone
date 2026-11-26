@@ -110,9 +110,9 @@ fun AudioMiniPlayer(
             )
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(
-                    onHorizontalDrag = { _, dragAmount -> offsetX += dragAmount },
+                    onHorizontalDrag = { _, dragAmount -> offsetX = (offsetX + dragAmount).coerceAtLeast(0f) },
                     onDragEnd = {
-                        if (abs(offsetX) > 150f) {
+                        if (offsetX > 150f) {
                             AudioPlaybackManager.dismissAndStop()
                             onDismissed()
                         }

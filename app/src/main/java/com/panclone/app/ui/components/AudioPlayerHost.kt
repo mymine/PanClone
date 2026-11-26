@@ -47,7 +47,7 @@ fun AudioPlayerHost(
 
     val thresholdPx = (heightPx * 0.22f).coerceAtLeast(120f)
     val progress = if (heightPx > 0f) (offsetY / heightPx).coerceIn(0f, 1f) else 0f
-    val corner = 34.dp + (28.dp * progress)
+    val corner = 22.dp + (14.dp * progress)
 
     androidx.compose.foundation.layout.Box(
         Modifier

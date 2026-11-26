@@ -139,6 +139,17 @@ fun FilesScreen(
             }
         }
         flow.collect { pos ->
+            val canScroll = if (state.viewMode == ViewMode.LIST) {
+                listState.canScrollForward || listState.canScrollBackward
+            } else {
+                gridState.canScrollForward || gridState.canScrollBackward
+            }
+            if (state.path != "/" && !canScroll) {
+                // 子目录文件少、不能滚动：强制显示，不让它消失
+                onFabVisibility(true)
+                lastScrollPos = pos
+                return@collect
+            }
             val delta = pos - lastScrollPos
             if (lastScrollPos == 0L) {
                 // 首次只记录位置，不触发显隐
@@ -177,8 +188,17 @@ fun FilesScreen(
     }
 
     // 子目录内悬浮按钮常显；回到根目录恢复按滚动方向显隐。
-    LaunchedEffect(state.path) {
-        onFabVisibility(state.path != "/")
+    LaunchedEffect(state.path, state.items.size, state.viewMode) {
+        val canScroll = if (state.viewMode == ViewMode.LIST) {
+            listState.canScrollForward || listState.canScrollBackward
+        } else {
+            gridState.canScrollForward || gridState.canScrollBackward
+        }
+        if (state.path != "/") {
+            onFabVisibility(true)  // 子目录默认显示；文件少不能滚动时常显
+        } else {
+            onFabVisibility(false)  // 根目录按原滚动逻辑
+        }
     }
 
     LaunchedEffect(state.path, state.viewMode, state.loading, state.highlightedFsId) {
