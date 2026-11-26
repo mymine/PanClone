@@ -239,6 +239,13 @@ object AudioPlaybackManager {
         }
     }
 
+    private fun indexOfMediaItem(player: Player, mediaId: String): Int {
+        for (i in 0 until player.mediaItemCount) {
+            if (player.getMediaItemAt(i).mediaId == mediaId) return i
+        }
+        return -1
+    }
+
     private fun nextFiles(from: Int, count: Int): List<PanFile> {
         val result = mutableListOf<PanFile>()
         for (step in 1..queueFiles.size) {
@@ -262,7 +269,7 @@ object AudioPlaybackManager {
     private fun startAt(index: Int) {
         val file = queueFiles.getOrNull(index) ?: return
         val player = controller ?: return
-        val alreadyInQueue = player.indexOfMediaItem(file.fsId.toString())
+        val alreadyInQueue = indexOfMediaItem(player, file.fsId.toString())
         if (urls.containsKey(file.fsId)) {
             if (alreadyInQueue >= 0) {
                 player.seekToDefaultPosition(alreadyInQueue)
@@ -286,11 +293,11 @@ object AudioPlaybackManager {
 
     private fun insertAndPlay(file: PanFile) {
         val player = controller ?: return
-        if (player.indexOfMediaItem(file.fsId.toString()) < 0) {
+        if (indexOfMediaItem(player, file.fsId.toString()) < 0) {
             val at = (player.currentMediaItemIndex + 1).coerceIn(0, player.mediaItemCount)
             player.addMediaItem(at, mediaItem(file))
         }
-        val target = player.indexOfMediaItem(file.fsId.toString())
+        val target = indexOfMediaItem(player, file.fsId.toString())
         if (target >= 0) {
             player.seekToDefaultPosition(target)
             player.play()
@@ -300,7 +307,7 @@ object AudioPlaybackManager {
     /** 队列里已有的条目不会重复追加；通知栏因此不会重复同名曲目。 */
     private fun appendIfMissing(file: PanFile) {
         val player = controller ?: return
-        if (player.indexOfMediaItem(file.fsId.toString()) >= 0) return
+        if (indexOfMediaItem(player, file.fsId.toString()) >= 0) return
         if (!urls.containsKey(file.fsId)) return
         player.addMediaItem(mediaItem(file))
     }
@@ -314,7 +321,7 @@ object AudioPlaybackManager {
         if (at < 0) return
         for (step in 1..3) {
             val file = queueFiles.getOrNull(at + step) ?: break
-            if (player.indexOfMediaItem(file.fsId.toString()) >= 0) continue
+            if (indexOfMediaItem(player, file.fsId.toString()) >= 0) continue
             if (urls.containsKey(file.fsId)) appendIfMissing(file) else {
                 scope.launch {
                     if (resolveUrl(file).isNotBlank()) {
