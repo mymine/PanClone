@@ -531,7 +531,8 @@ class PanApi(private val cookieProvider: () -> String) {
 
     private val PASSPORT = "https://passport.baidu.com"
 
-    /** 取完整模板变量（bdstoken + token），token 用于 passport 强制验证。 */
+    /** 取完整模板变量（bdstoken + token），token 用于 passport 强制验证。
+     *  用正则提取（与 bdstoken() 同源）：token 内含 \/ 等转义，整包序列化解析在真机上会失败返回空。 */
     suspend fun templateVariables(): TemplateVariables {
         val text = runCatching {
             val u = "$BASE/api/gettemplatevariable".toHttpUrl().newBuilder().apply {
@@ -548,7 +549,12 @@ class PanApi(private val cookieProvider: () -> String) {
                     .get().build()
             ).execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
-        return parse<TemplateVariableResponse>(text)?.result ?: TemplateVariables()
+        val bdstoken = Regex("\"bdstoken\":\"([^\"]+)\"").find(text)?.groupValues?.get(1).orEmpty()
+        val token = Regex("\"token\":\"([^\"]+)\"").find(text)?.groupValues?.get(1)
+            ?.replace("\\/", "/").orEmpty()
+        val uk = Regex("\"uk\":(\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        android.util.Log.i("PanApi", "templateVariables len=${text.length} bdstoken=${bdstoken.length} token=${token.length}")
+        return TemplateVariables(bdstoken = bdstoken, token = token, uk = uk)
     }
 
     /** passport 通用 jsonp GET（用 OkHttp 抓 {} 内 JSON） */

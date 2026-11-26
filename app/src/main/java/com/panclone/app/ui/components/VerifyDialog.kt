@@ -82,7 +82,8 @@ fun VerifyDialog(
         step = "正在获取验证信息…"
         val vars = api.templateVariables()
         if (vars.token.isBlank()) {
-            error = "获取验证信息失败，请重试"; busy = false; return
+            error = "获取验证信息失败（未取到 token，请重新登录后再试）"
+            busy = false; return
         }
         tokenState.value = vars.token
         step = "正在查询验证方式…"
