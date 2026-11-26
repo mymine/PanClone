@@ -1110,7 +1110,6 @@ private fun SelectToolbar(
                     Text(
                         "取消",
                         color = colors.textSecondary,
-                        .clip(RoundedCornerShape(12.dp))
                         modifier = Modifier.clickable(onClick = onRenameCancel).padding(10.dp),
                     )
                     Text(
@@ -1208,7 +1207,6 @@ private fun EmptyView(
             "刷新",
             color = colors.accent,
             fontSize = 14.sp,
-            .clip(RoundedCornerShape(12.dp))
             modifier = Modifier.clickable(onClick = onRefresh).padding(horizontal = 24.dp, vertical = 8.dp),
         )
     }
