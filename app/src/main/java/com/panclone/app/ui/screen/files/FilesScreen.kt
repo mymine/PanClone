@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,12 +68,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.ui.ios.Ios26Action
 import com.panclone.app.ui.ios.Ios26ActionSheet
@@ -86,16 +88,18 @@ import com.panclone.app.util.formatTime
  * 文件页（移植 PanNative 规格）
  *
  * 自上而下：搜索/排序行 → 路径(breadcrumb) → 列表(平铺/网格) → 底部悬浮工具栏
- * 交互：点文件夹进入 / 点文件预览 / 长按文件夹弹菜单 / 长按文件进多选
+ * 交互：点文件夹进入 / 点文件预览 / 更多或长按直接进入百度网盘同款多选
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FilesScreen(
-    onOpenFile: (PanFile) -> Unit,
+    backdrop: Backdrop,
+    onOpenFile: (PanFile, List<PanFile>) -> Unit,
+    onUpload: () -> Unit,
     onLogout: () -> Unit,
     onFabVisibility: (Boolean) -> Unit = {},
+    vm: FilesViewModel = viewModel(),
 ) {
-    val vm: FilesViewModel = viewModel()
     val state by vm.state.collectAsState()
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
@@ -104,11 +108,7 @@ fun FilesScreen(
     var renameTarget by remember { mutableStateOf<PanFile?>(null) }
     var deleteTargets by remember { mutableStateOf<List<PanFile>>(emptyList()) }
     var showSort by remember { mutableStateOf(false) }
-    var actionTarget by remember { mutableStateOf<PanFile?>(null) }
     var keyword by remember { mutableStateOf("") }
-
-    // 列表内容的独立捕获层：顶栏与 FAB 采样它做真模糊（覆盖层在捕获框之外，无自引用）
-    val listBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
 
     // FAB 滚动显隐：上滑（看新内容）显示、下滑隐藏、静止保持当前状态
     val listState = rememberLazyListState()
@@ -127,6 +127,41 @@ fun FilesScreen(
                 else if (pos < lastScrollPos - 40) onFabVisibility(false)
             }
             lastScrollPos = pos
+        }
+    }
+
+    fun rememberScrollPosition() {
+        if (state.viewMode == ViewMode.LIST) {
+            vm.rememberScroll(
+                state.path,
+                state.viewMode,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+            )
+        } else {
+            vm.rememberScroll(
+                state.path,
+                state.viewMode,
+                gridState.firstVisibleItemIndex,
+                gridState.firstVisibleItemScrollOffset,
+            )
+        }
+    }
+
+    fun openItem(file: PanFile) {
+        rememberScrollPosition()
+        if (file.isDirectory) vm.enter(file) else onOpenFile(file, state.items)
+    }
+
+    LaunchedEffect(state.path, state.viewMode, state.loading) {
+        if (!state.loading && !state.searching && state.items.isNotEmpty()) {
+            val saved = vm.scrollPosition(state.path, state.viewMode)
+            val index = saved.index.coerceAtMost(state.items.lastIndex)
+            if (state.viewMode == ViewMode.LIST) {
+                listState.scrollToItem(index, saved.offset)
+            } else {
+                gridState.scrollToItem(index, saved.offset)
+            }
         }
     }
 
@@ -151,7 +186,7 @@ fun FilesScreen(
         when {
             state.selectMode -> vm.cancelSelect()
             state.searching -> { keyword = ""; focusManager.clearFocus(); vm.setSearching(false) }
-            state.path != "/" -> vm.goUp()
+            state.path != "/" -> { rememberScrollPosition(); vm.goUp() }
         }
     }
 
@@ -168,7 +203,8 @@ fun FilesScreen(
         Box(
             Modifier
                 .fillMaxSize()
-                .layerBackdrop(listBackdrop)
+                .layerBackdrop(backdrop)
+                .background(colors.pageBackground)
         ) {
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -176,7 +212,12 @@ fun FilesScreen(
                 }
                 state.error.isNotBlank() -> ErrorView(state.error) { vm.refresh() }
                 state.empty -> Box(Modifier.fillMaxSize()) {
-                    EmptyView(state.searching, state.keyword)
+                    EmptyView(
+                        searching = state.searching,
+                        keyword = state.keyword,
+                        onUpload = onUpload,
+                        onRefresh = { vm.refresh() },
+                    )
                 }
                 state.viewMode == ViewMode.LIST -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     item { Spacer(Modifier.height(128.dp)) }
@@ -189,13 +230,12 @@ fun FilesScreen(
                             isLast = i == state.items.lastIndex,
                             onClick = {
                                 if (state.selectMode) vm.toggleSelect(f)
-                                else if (f.isDirectory) vm.enter(f)
-                                else onOpenFile(f)
+                                else openItem(f)
                             },
                             onLongClick = {
-                                if (!state.selectMode) actionTarget = f
+                                if (!state.selectMode) vm.beginSelect(f)
                             },
-                            onMore = { actionTarget = f },
+                            onMore = { vm.beginSelect(f) },
                         )
                     }
                     item { Spacer(Modifier.height(160.dp)) }
@@ -214,11 +254,10 @@ fun FilesScreen(
                             selected = f.fsId in state.selected,
                             onClick = {
                                 if (state.selectMode) vm.toggleSelect(f)
-                                else if (f.isDirectory) vm.enter(f)
-                                else onOpenFile(f)
+                                else openItem(f)
                             },
                             onLongClick = {
-                                if (!state.selectMode) actionTarget = f
+                                if (!state.selectMode) vm.beginSelect(f)
                             },
                         )
                     }
@@ -236,10 +275,18 @@ fun FilesScreen(
                 .align(Alignment.TopCenter),
         ) {
             com.panclone.app.ui.components.TopFadeBlur(
-                backdrop = listBackdrop,
+                backdrop = backdrop,
                 modifier = Modifier.matchParentSize(),
             )
-            Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+            if (state.selectMode) {
+                SelectionTopBar(
+                    allSelected = state.allSelected,
+                    count = state.selected.size,
+                    onCancel = { vm.cancelSelect() },
+                    onSelectAll = { vm.selectAll() },
+                )
+            } else {
+                Column(Modifier.fillMaxWidth().statusBarsPadding()) {
                 // 搜索 + 视图 + 排序
                 Row(
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
@@ -299,7 +346,7 @@ fun FilesScreen(
                             .size(40.dp)
                             .clip(RoundedCornerShape(13.dp))
                             .background(colors.cardBackground)
-                            .clickable { vm.toggleView() },
+                            .clickable { rememberScrollPosition(); vm.toggleView() },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -349,11 +396,12 @@ fun FilesScreen(
                             maxLines = 1,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable { vm.jumpTo(c.path) }
+                                .clickable { rememberScrollPosition(); vm.jumpTo(c.path) }
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                         )
                     }
                 }
+            }
             }
         }
 
@@ -361,16 +409,15 @@ fun FilesScreen(
         if (state.selectMode) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SelectToolbar(
-                    allSelected = state.allSelected,
                     count = state.selected.size,
-                    onSelectAll = { vm.selectAll() },
-                    onCancel = { vm.cancelSelect() },
                     onDownload = { downloadAll(ctx, state.selectedFiles) },
                     onDelete = { deleteTargets = state.selectedFiles },
                     onShare = { vm.openShare(state.selectedFiles) },
+                    onRename = { state.selectedFiles.singleOrNull()?.let { renameTarget = it } },
                     onCopy = { vm.openDirPicker(true, state.selectedFiles) },
                     onMove = { vm.openDirPicker(false, state.selectedFiles) },
-                    listBackdrop = listBackdrop,
+                    onDetail = { state.selectedFiles.singleOrNull()?.let { vm.openDetail(it) } },
+                    backdrop = backdrop,
                 )
             }
         }
@@ -438,23 +485,6 @@ fun FilesScreen(
             onDismiss = { vm.closeShare() },
             onCreate = { period, pwd -> vm.createShare(period, pwd) },
             onModify = { period, pwd -> vm.modifyShare(period, pwd) },
-        )
-    }
-
-    actionTarget?.let { f ->
-        FileActionSheet(
-            file = f,
-            thumbUrl = thumbUrlOf(f),
-            onOpenPreview = { actionTarget = null; if (f.isDirectory) vm.enter(f) else onOpenFile(f) },
-            onDownload = { actionTarget = null; downloadAll(ctx, listOf(f)) },
-            onShare = { actionTarget = null; vm.openShare(listOf(f)) },
-            onDetail = { actionTarget = null; vm.openDetail(f) },
-            onRename = { actionTarget = null; renameTarget = f },
-            onCopy = { actionTarget = null; vm.openDirPicker(true, listOf(f)) },
-            onMove = { actionTarget = null; vm.openDirPicker(false, listOf(f)) },
-            onDelete = { actionTarget = null; deleteTargets = listOf(f) },
-            onSelect = { actionTarget = null; vm.beginSelect(f) },
-            onDismiss = { actionTarget = null },
         )
     }
 
@@ -666,90 +696,176 @@ private fun ToolItem(label: String, onClick: () -> Unit) {
     )
 }
 
-/** 多选工具栏 */
+/** 百度网盘同款多选顶栏：取消 / 已选数量 / 全选。 */
 @Composable
-private fun SelectToolbar(
+private fun SelectionTopBar(
     allSelected: Boolean,
     count: Int,
-    onSelectAll: () -> Unit,
     onCancel: () -> Unit,
+    onSelectAll: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .height(60.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "取消",
+            color = colors.accent,
+            fontSize = 15.sp,
+            modifier = Modifier
+                .width(88.dp)
+                .clickable(onClick = onCancel)
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+        )
+        Text(
+            "已选中${count}个文件",
+            color = colors.textPrimary,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            if (allSelected) "取消全选" else "全选",
+            color = colors.accent,
+            fontSize = 15.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier
+                .width(88.dp)
+                .clickable(onClick = onSelectAll)
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+        )
+    }
+}
+
+private data class SelectAction(
+    val label: String,
+    @androidx.annotation.DrawableRes val iconRes: Int,
+    val danger: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/** 百度网盘同款底部多选操作区：单选显示重命名/详情，多选自动收起。 */
+@Composable
+private fun SelectToolbar(
+    count: Int,
     onDownload: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit,
+    onRename: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
-    listBackdrop: com.kyant.backdrop.Backdrop,
+    onDetail: () -> Unit,
+    backdrop: Backdrop,
 ) {
-    val colors = LocalAppColors.current
-    Box(
-        Modifier
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 96.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp)),
-    ) {
-        // 毛玻璃底：采样 listBackdrop（列表捕获层；严禁采样 pageBackdrop——
-        // 本组件在 pageBackdrop 捕获范围内，会造成 RenderThread 自引用栈溢出闪退）
-        com.panclone.app.ui.components.TopFadeBlur(backdrop = listBackdrop, modifier = Modifier.matchParentSize())
-        Column(Modifier.padding(vertical = 8.dp)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    if (allSelected) "取消全选" else "全选",
-                    fontSize = 14.sp, color = colors.accent,
-                    modifier = Modifier.clickable(onClick = onSelectAll).padding(6.dp),
-                )
-                Text(
-                    "已选 $count 项",
-                    fontSize = 14.sp, color = colors.textSecondary,
-                    modifier = Modifier.padding(6.dp),
-                )
-                Text(
-                    "取消",
-                    fontSize = 14.sp, color = colors.accent,
-                    modifier = Modifier.clickable(onClick = onCancel).padding(6.dp),
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                BarAction("下载", onClick = onDownload)
-                BarAction("分享", onClick = onShare)
-                BarAction("复制", onClick = onCopy)
-                BarAction("移动", onClick = onMove)
-                BarAction("删除", danger = true, onClick = onDelete)
+    val single = count == 1
+    val actions = buildList {
+        add(SelectAction("下载", com.panclone.app.R.drawable.act_download, onClick = onDownload))
+        add(SelectAction("分享", com.panclone.app.R.drawable.act_share, onClick = onShare))
+        add(SelectAction("删除", com.panclone.app.R.drawable.act_delete, danger = true, onClick = onDelete))
+        if (single) add(SelectAction("重命名", com.panclone.app.R.drawable.act_rename, onClick = onRename))
+        add(SelectAction("移动", com.panclone.app.R.drawable.act_move, onClick = onMove))
+        add(SelectAction("复制", com.panclone.app.R.drawable.act_copy, onClick = onCopy))
+        if (single) add(SelectAction("文件详情", com.panclone.app.R.drawable.act_detail, onClick = onDetail))
+    }
+
+    Box(Modifier.fillMaxWidth()) {
+        com.panclone.app.ui.components.TopFadeBlur(
+            backdrop = backdrop,
+            modifier = Modifier.matchParentSize(),
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(vertical = 8.dp),
+        ) {
+            actions.chunked(5).forEach { rowActions ->
+                Row(Modifier.fillMaxWidth()) {
+                    rowActions.forEach { action -> BarAction(action) }
+                    repeat(5 - rowActions.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun BarAction(label: String, danger: Boolean = false, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.RowScope.BarAction(action: SelectAction) {
     val colors = LocalAppColors.current
-    Text(
-        label, fontSize = 15.sp,
-        color = if (danger) colors.danger else colors.accent,
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-    )
+    Column(
+        Modifier
+            .weight(1f)
+            .clickable(onClick = action.onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            painter = painterResource(action.iconRes),
+            contentDescription = action.label,
+            tint = Color.Unspecified,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            action.label,
+            fontSize = 11.sp,
+            color = if (action.danger) colors.danger else colors.textPrimary,
+            maxLines = 1,
+        )
+    }
 }
 
 // ==================== 空态 / 错误 ====================
 
 @Composable
-private fun EmptyView(searching: Boolean, keyword: String) {
+private fun EmptyView(
+    searching: Boolean,
+    keyword: String,
+    onUpload: () -> Unit,
+    onRefresh: () -> Unit,
+) {
     val colors = LocalAppColors.current
     Column(
         Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        if (searching && keyword.isNotBlank()) {
+            Text("没有找到「$keyword」", fontSize = 16.sp, color = colors.textSecondary)
+            return@Column
+        }
+        Icon(
+            painter = painterResource(com.panclone.app.R.drawable.fitype_icon_tsbg_folder),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = Modifier.size(78.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("暂无文件，快来上传吧~", fontSize = 13.sp, color = colors.textSecondary)
+        Spacer(Modifier.height(40.dp))
+        Box(
+            Modifier
+                .width(112.dp)
+                .height(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.accent)
+                .clickable(onClick = onUpload),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("上传文件", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.height(20.dp))
         Text(
-            if (searching && keyword.isNotBlank()) "没有找到「$keyword」" else "这里什么都没有",
-            fontSize = 16.sp, color = colors.textSecondary,
+            "刷新",
+            color = colors.accent,
+            fontSize = 14.sp,
+            modifier = Modifier.clickable(onClick = onRefresh).padding(horizontal = 24.dp, vertical = 8.dp),
         )
     }
 }
@@ -784,11 +900,11 @@ fun iconResFor(file: PanFile): Int = when {
     file.name.hasExt("bt", "torrent") -> com.panclone.app.R.drawable.fitype_icon_tsbg_bt
     file.name.hasExt("vcf") -> com.panclone.app.R.drawable.fitype_icon_tsbg_vcf
     file.name.hasExt("vsd", "vsdx") -> com.panclone.app.R.drawable.fitype_icon_tsbg_vsd
-    file.category == 4 || file.name.hasExt("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape") ->
+    file.category == 4 || file.name.hasExt("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma") ->
         com.panclone.app.R.drawable.fitype_icon_tsbg_music
-    file.category == 3 || file.name.hasExt("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "rmvb") ->
+    file.category == 3 || file.name.hasExt("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv") ->
         com.panclone.app.R.drawable.fitype_icon_tsbg_pand
-    file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic") ->
+    file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif") ->
         com.panclone.app.R.drawable.fitype_icon_tsbg_pand
     else -> com.panclone.app.R.drawable.fitype_icon_tsbg_other
 }
@@ -797,7 +913,7 @@ fun String.hasExt(vararg exts: String): Boolean =
     substringAfterLast('.', "").lowercase() in exts
 
 internal fun isImageFile(file: PanFile): Boolean =
-    !file.isDirectory && (file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic"))
+    !file.isDirectory && (file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif"))
 
 internal fun thumbUrlOf(file: PanFile): String? =
     file.thumbs?.let { listOf(it.url3, it.url2, it.url1).firstOrNull { u -> u.isNotBlank() } }

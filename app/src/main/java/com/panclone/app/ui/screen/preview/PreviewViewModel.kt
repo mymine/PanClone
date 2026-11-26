@@ -7,6 +7,7 @@ import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.net.PanApi
 import com.panclone.app.data.repo.FileRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,12 +29,14 @@ class PreviewViewModel : ViewModel() {
 
     private val _state = MutableStateFlow(PreviewUiState())
     val state: StateFlow<PreviewUiState> = _state.asStateFlow()
+    private var loadJob: Job? = null
 
     fun load(file: PanFile) {
+        loadJob?.cancel()
         _state.value = PreviewUiState(title = file.name, loading = true)
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val ext = file.name.substringAfterLast('.', "").lowercase()
-            val isImage = ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic")
+            val isImage = ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
             val isText = ext in setOf("txt", "md", "json", "xml", "log", "csv", "kt", "java", "js", "html", "css", "yaml", "yml")
 
             // 图片优先用官方缩略图，加载快且不需要直链

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -76,6 +77,15 @@ fun PlayerScreen(
             } else {
                 CircularProgressIndicator(color = Color.White)
             }
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(8.dp),
+            ) {
+                Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
+            }
         }
         return
     }
@@ -116,6 +126,7 @@ fun PlayerScreen(
         onDispose {
             vm.saveProgress(position, duration)
             player.release()
+            (ctx as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -153,6 +164,7 @@ fun PlayerScreen(
                 Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
+                    .statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0x991C1C1E))

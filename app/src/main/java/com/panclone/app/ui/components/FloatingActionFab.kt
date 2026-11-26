@@ -43,8 +43,6 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.panclone.app.ui.theme.LocalAppColors
 
 /**
@@ -97,15 +95,11 @@ fun FloatingActionFab(
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },
-                    effects = {
-                        vibrancy()
-                        blur(8.dp.toPx())
-                        lens(24.dp.toPx(), 24.dp.toPx())
-                    },
+                    effects = { blur(20.dp.toPx()) },
                     onDrawSurface = {
                         drawRect(
-                            if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.55f)
-                            else Color(0xFFFFFFFF).copy(alpha = 0.55f)
+                            if (colors.isDark) Color.Black.copy(alpha = 0.28f)
+                            else Color.White.copy(alpha = 0.28f)
                         )
                     },
                 )
@@ -147,14 +141,11 @@ private fun FabPill(
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { RoundedCornerShape(24.dp) },
-                effects = {
-                    vibrancy()
-                    blur(20.dp.toPx())
-                },
+                effects = { blur(24.dp.toPx()) },
                 onDrawSurface = {
                     drawRect(
-                        if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.76f)
-                        else Color(0xFFFFFFFF).copy(alpha = 0.8f)
+                        if (colors.isDark) Color.Black.copy(alpha = 0.42f)
+                        else Color.White.copy(alpha = 0.42f)
                     )
                 },
             )

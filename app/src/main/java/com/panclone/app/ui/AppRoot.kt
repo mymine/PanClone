@@ -40,6 +40,7 @@ import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
 import com.panclone.app.ui.screen.files.FilesViewModel
 import com.panclone.app.ui.screen.login.LoginScreen
+import com.panclone.app.ui.screen.player.AudioPlayerScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
 import com.panclone.app.ui.screen.preview.PreviewScreen
 import com.panclone.app.ui.screen.settings.SettingsScreen
@@ -50,10 +51,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW }
+private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
+private val AUDIO_EXTS = setOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma")
 
 // 底栏图标：官方百度网盘 App 资源（nor 默认灰版 / pre 选中蓝版）；
 // 「我的」显示登录后的真实头像。
@@ -85,25 +87,37 @@ fun AppRoot(
     var screen by rememberSaveable { mutableStateOf(if (loggedIn) Screen.MAIN else Screen.LOGIN) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var current by remember { mutableStateOf<PanFile?>(null) }
+    var previewItems by remember { mutableStateOf<List<PanFile>>(emptyList()) }
+    var previewIndex by remember { mutableIntStateOf(0) }
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
     val avatarUrl by session.avatarUrlFlow.collectAsState()
 
-    // 预览/播放页：系统返回键逐级返回（回到主界面），而不是退出 App
-    BackHandler(enabled = screen == Screen.PLAYER || screen == Screen.PREVIEW) {
+    BackHandler(
+        enabled = screen == Screen.PLAYER || screen == Screen.PREVIEW || screen == Screen.AUDIO,
+    ) {
         screen = Screen.MAIN
     }
 
     when (screen) {
         Screen.LOGIN -> LoginScreen(onLoggedIn = { screen = Screen.MAIN })
-
         Screen.PLAYER -> PlayerScreen(file = current, onBack = { screen = Screen.MAIN })
-        Screen.PREVIEW -> PreviewScreen(file = current, onBack = { screen = Screen.MAIN })
+        Screen.PREVIEW -> PreviewScreen(
+            files = previewItems,
+            initialIndex = previewIndex,
+            onBack = { screen = Screen.MAIN },
+        )
+        Screen.AUDIO -> AudioPlayerScreen(
+            files = previewItems,
+            initialIndex = previewIndex,
+            onBack = { screen = Screen.MAIN },
+        )
 
         Screen.MAIN -> {
             val stateHolder = rememberSaveableStateHolder()
             val pageBackdrop = rememberLayerBackdrop()
             val filesVm: FilesViewModel = viewModel()
+            val filesState by filesVm.state.collectAsState()
 
             // FAB 显隐：上滑显示、下滑隐藏、静止保持（由文件页滚动方向驱动）
             var fabShown by remember { mutableStateOf(false) }
@@ -123,34 +137,56 @@ fun AppRoot(
                     }
                 }
             }
+            val openUploadPicker = {
+                uploadRemoteDir = filesState.path
+                uploadLauncher.launch(arrayOf("*/*"))
+            }
 
             CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
                 Box(Modifier.fillMaxSize().background(colors.pageBackground)) {
-                    // 捕获层：页面内容（FAB / 底栏在捕获层之外采样它）
-                    Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
-                        stateHolder.SaveableStateProvider(tab) {
-                            when (tab) {
-                                0 -> FilesScreen(
-                                    onFabVisibility = { show -> fabShown = show },
-                                    onOpenFile = { file ->
-                                        val ext = file.name.substringAfterLast('.', "").lowercase()
-                                        when {
-                                            ext in VIDEO_EXTS -> { current = file; screen = Screen.PLAYER }
-                                            ext in IMAGE_EXTS -> { current = file; screen = Screen.PREVIEW }
-                                            else -> { /* 其它类型不预览 */ }
+                    stateHolder.SaveableStateProvider(tab) {
+                        when (tab) {
+                            0 -> FilesScreen(
+                                vm = filesVm,
+                                backdrop = pageBackdrop,
+                                onFabVisibility = { show -> fabShown = show },
+                                onUpload = openUploadPicker,
+                                onOpenFile = { file, siblings ->
+                                    val ext = file.name.substringAfterLast('.', "").lowercase()
+                                    when {
+                                        ext in VIDEO_EXTS -> {
+                                            current = file
+                                            screen = Screen.PLAYER
                                         }
-                                    },
-                                    onLogout = { screen = Screen.LOGIN },
-                                )
-                                1 -> TransferScreen()
-                                else -> SettingsScreen(onThemeModeChange = onThemeModeChange)
+                                        ext in IMAGE_EXTS -> {
+                                            previewItems = siblings.filter {
+                                                !it.isDirectory && it.name.substringAfterLast('.', "").lowercase() in IMAGE_EXTS
+                                            }
+                                            previewIndex = previewItems.indexOfFirst { it.fsId == file.fsId }.coerceAtLeast(0)
+                                            screen = Screen.PREVIEW
+                                        }
+                                        ext in AUDIO_EXTS -> {
+                                            previewItems = siblings.filter {
+                                                !it.isDirectory && it.name.substringAfterLast('.', "").lowercase() in AUDIO_EXTS
+                                            }
+                                            previewIndex = previewItems.indexOfFirst { it.fsId == file.fsId }.coerceAtLeast(0)
+                                            screen = Screen.AUDIO
+                                        }
+                                    }
+                                },
+                                onLogout = { screen = Screen.LOGIN },
+                            )
+                            1 -> Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                                TransferScreen()
+                            }
+                            else -> Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                                SettingsScreen(onThemeModeChange = onThemeModeChange)
                             }
                         }
                     }
 
-                    // 文件页悬浮圆按钮：捕获层之外采样 pageBackdrop，与底栏同款真模糊
+                    // 文件页和所有悬浮层共用同一捕获层，列表/网格/选中背景都实时参与模糊。
                     if (tab == 0) {
-                        val filesState by filesVm.state.collectAsState()
                         AnimatedVisibility(
                             visible = !filesState.selectMode && fabShown,
                             enter = fadeIn() + scaleIn(initialScale = 0.85f),
@@ -161,21 +197,20 @@ fun AppRoot(
                         ) {
                             FloatingActionFab(
                                 backdrop = pageBackdrop,
-                                onUpload = {
-                                    uploadRemoteDir = filesState.path
-                                    uploadLauncher.launch(arrayOf("*/*"))
-                                },
+                                onUpload = openUploadPicker,
                                 onCreateFolder = { filesVm.openCreate() },
                             )
                         }
                     }
 
-                    LiquidGlassTabBar(
-                        items = buildNavItems(avatarUrl),
-                        selectedIndex = tab,
-                        backdrop = pageBackdrop,
-                        onSelected = { tab = it },
-                    )
+                    if (!(tab == 0 && filesState.selectMode)) {
+                        LiquidGlassTabBar(
+                            items = buildNavItems(avatarUrl),
+                            selectedIndex = tab,
+                            backdrop = pageBackdrop,
+                            onSelected = { tab = it },
+                        )
+                    }
                 }
             }
         }

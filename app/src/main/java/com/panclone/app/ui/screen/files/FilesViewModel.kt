@@ -22,6 +22,8 @@ enum class ViewMode { LIST, GRID }
 /** 目录栈的一层 */
 data class Crumb(val path: String, val name: String)
 
+data class ScrollPosition(val index: Int, val offset: Int)
+
 data class FilesUiState(
     val path: String = "/",
     val crumbs: List<Crumb> = listOf(Crumb("/", "全部文件")),
@@ -73,8 +75,16 @@ class FilesViewModel : ViewModel() {
         )
     )
     val state: StateFlow<FilesUiState> = _state.asStateFlow()
+    private val scrollPositions = mutableMapOf<Pair<String, ViewMode>, ScrollPosition>()
 
     init { load("/") }
+
+    fun rememberScroll(path: String, mode: ViewMode, index: Int, offset: Int) {
+        scrollPositions[path to mode] = ScrollPosition(index.coerceAtLeast(0), offset.coerceAtLeast(0))
+    }
+
+    fun scrollPosition(path: String, mode: ViewMode): ScrollPosition =
+        scrollPositions[path to mode] ?: ScrollPosition(0, 0)
 
     // ---------------- 加载 ----------------
 
@@ -187,7 +197,8 @@ class FilesViewModel : ViewModel() {
 
     fun selectAll() {
         val s = _state.value
-        _state.value = s.copy(selected = if (s.allSelected) emptySet() else s.items.map { it.fsId }.toSet())
+        val selected = if (s.allSelected) emptySet() else s.items.map { it.fsId }.toSet()
+        _state.value = s.copy(selected = selected, selectMode = selected.isNotEmpty())
     }
 
     fun cancelSelect() {

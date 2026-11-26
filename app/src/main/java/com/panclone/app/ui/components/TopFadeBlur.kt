@@ -1,41 +1,26 @@
 package com.panclone.app.ui.components
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.panclone.app.ui.theme.LocalAppColors
 
-/**
- * 顶部毛玻璃：与底栏完全同款（vibrancy + blur + lens + 半透明面）。
- * 无渐变、无高光、无边线。尺寸由调用方的 modifier 决定。
- */
+/** 只采样并模糊背后内容：无染色、折射、高光、阴影或边线。 */
 @Composable
 fun TopFadeBlur(
     backdrop: Backdrop,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalAppColors.current
-    val container =
-        if (colors.isDark) Color(0xFF121212).copy(alpha = 0.55f)
-        else Color(0xFFFAFAFA).copy(alpha = 0.55f)
-
-    // 纯模糊：无 vibrancy / lens / 高光 / 边缘效果
     Box(
-        modifier
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { RoundedCornerShape(0.dp) },
-                effects = {
-                    blur(8.dp.toPx())
-                },
-                onDrawSurface = { drawRect(container) },
-            ),
+        modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { RectangleShape },
+            effects = { blur(20.dp.toPx()) },
+            onDrawSurface = {},
+        ),
     )
 }
