@@ -87,11 +87,18 @@ class FileRepository(private val api: PanApi) {
 
     /** 网页版省流播放 URL（m3u8）。quality: 2160/720/480/360。 */
     suspend fun videoStream(path: String, quality: Int): Result<String> = withContext(Dispatchers.IO) {
-        runCatching { api.videoStreamUrl(path, quality) }
-            .fold(
-                onSuccess = { url -> if (url.isNotBlank()) Result.Ok(url) else Result.Err("获取视频流失败") },
-                onFailure = { Result.Err(it.message ?: "获取视频流失败") },
-            )
+        runCatching {
+            val m3u8 = api.videoM3u8(path, quality)
+            if (m3u8.isBlank()) throw IllegalStateException("获取视频流失败")
+            // 只保留一个 m3u8 小文件（几 KB），每次覆盖；ts 分片是带签名绝对 URL，
+            // ExoPlayer 直接流式读取、不落缓存，所以几乎不占空间。
+            val f = java.io.File(App.instance.cacheDir, "stream.m3u8")
+            f.writeText(m3u8)
+            "file://${f.absolutePath}"
+        }.fold(
+            onSuccess = { Result.Ok(it) },
+            onFailure = { Result.Err(it.message ?: "获取视频流失败") },
+        )
     }
 
     // ==================== 音频分类列表 ====================

@@ -22,12 +22,15 @@ data class PlayerUiState(
     val quality: Int = 480,
     /** 网页支持档位（实测）：0=原画，2160=2K，720/480/360；1080 服务端不认 */
     val qualityOptions: List<Int> = listOf(0, 2160, 720, 480, 360),
+    /** 画质回落等非阻塞提示 */
+    val notice: String = "",
 )
 
 /**
  * 播放页 ViewModel。
  * 原画用 locatedownload 直连；省流用网页版 /api/streaming 的 m3u8。
  * 默认省流 480，保证 mov 等大文件/特殊编码也能播。
+ * 会员档（2K/720/原画）失败时自动回落到 480/360，保证非会员正常播放。
  */
 class PlayerViewModel : ViewModel() {
     private val app = App.instance
@@ -49,6 +52,19 @@ class PlayerViewModel : ViewModel() {
         loadQuality(quality, keepPosition = true, position = currentPositionMs)
     }
 
+    private suspend fun fetch(file: PanFile, quality: Int): FileRepository.Result<String> =
+        if (quality == 0) {
+            runCatching { repo.dlink(file.path) }.getOrElse { FileRepository.Result.Err(it.message ?: "获取直链失败") }
+        } else {
+            repo.videoStream(file.path, quality)
+        }
+
+    private fun label(q: Int): String = when (q) {
+        0 -> "原画"
+        2160 -> "2K"
+        else -> "${q}P"
+    }
+
     private fun loadQuality(quality: Int, keepPosition: Boolean, position: Long = 0L) {
         val file = currentFile ?: return
         _state.value = _state.value.copy(
@@ -56,26 +72,47 @@ class PlayerViewModel : ViewModel() {
             preparing = true,
             error = "",
             url = "",
+            notice = "",
             quality = quality,
             resumePositionMs = if (keepPosition) position else 0L,
         )
         viewModelScope.launch {
-            val result = if (quality == 0) {
-                runCatching { repo.dlink(file.path) }.getOrElse { FileRepository.Result.Err(it.message ?: "获取直链失败") }
-            } else {
-                repo.videoStream(file.path, quality)
+            // 依次尝试：所选档 → 480 → 360；会员档/大文件失败时保证仍有可播流。
+            val candidates = when (quality) {
+                360 -> listOf(360, 480)
+                480 -> listOf(480, 360)
+                else -> listOf(quality, 480, 360)
             }
-            when (result) {
-                is FileRepository.Result.Ok -> _state.value = _state.value.copy(
+            var lastError = ""
+            var chosen: Pair<String, Int>? = null
+            var notice = ""
+            for ((index, q) in candidates.withIndex()) {
+                when (val r = fetch(file, q)) {
+                    is FileRepository.Result.Ok -> {
+                        chosen = r.data to q
+                        if (index > 0) {
+                            notice = "${label(quality)}不可用，已切换到${label(q)}"
+                        }
+                        break
+                    }
+                    is FileRepository.Result.Err -> lastError = r.message
+                }
+            }
+            if (chosen != null) {
+                _state.value = _state.value.copy(
                     preparing = false,
-                    url = result.data,
+                    url = chosen.first,
+                    quality = chosen.second,
+                    notice = notice,
                 )
-                is FileRepository.Result.Err -> _state.value = _state.value.copy(
-                    preparing = false,
-                    error = result.message,
-                )
+            } else {
+                _state.value = _state.value.copy(preparing = false, error = lastError)
             }
         }
+    }
+
+    fun clearNotice() {
+        if (_state.value.notice.isNotBlank()) _state.value = _state.value.copy(notice = "")
     }
 
     fun rememberProgress(position: Long, duration: Long) { /* 由 saveProgress 落盘 */ }

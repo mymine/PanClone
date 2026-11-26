@@ -793,11 +793,11 @@ class PanApi(private val cookieProvider: () -> String) {
     }
 
     /**
-     * 网页版省流播放：返回带 adToken 的 /api/streaming URL（ExoPlayer 直接请求得到 m3u8）。
-     * quality: 720 -> M3U8_AUTO_720（原画/高清，需 SVIP）, 480 -> 流畅, 360 -> 省流。
-     * 流程（抓包验证）：第一次请求返回 errno=133 + adToken，带 adToken 第二次即为 m3u8。
+     * 网页版省流播放：返回 m3u8 文本内容（ts 分片是带签名绝对 URL）。
+     * 必须由本方法带 cookie 请求，不能把 /api/streaming URL 直接给播放器
+     * （播放器不带 BDUSS cookie 且 adToken 几秒过期，会失败）。
      */
-    suspend fun videoStreamUrl(path: String, quality: Int): String = withContext(Dispatchers.IO) {
+    suspend fun videoM3u8(path: String, quality: Int): String = withContext(Dispatchers.IO) {
         val jsToken = videoJsToken(path)
         val bdstoken = bdstoken()
         val type = when (quality) {
@@ -839,7 +839,7 @@ class PanApi(private val cookieProvider: () -> String) {
         android.util.Log.i("PanApi", "videoStreamUrl type=$type jsToken=${jsToken.length} adToken=${adToken.length} second=${second.take(1)}")
         // 成功时第二步返回 m3u8 文本；失败返回 JSON（errno=31341 权限不足等），不能当 URL 用。
         if (second.trimStart().startsWith("#EXTM3U")) {
-            build(adToken)
+            second
         } else {
             val errno = runCatching { json.parseToJsonElement(second).jsonObject["errno"]?.jsonPrimitive?.content.orEmpty() }
                 .getOrDefault("")

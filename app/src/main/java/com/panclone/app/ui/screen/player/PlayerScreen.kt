@@ -190,6 +190,21 @@ fun PlayerScreen(
                 modifier = Modifier.align(Alignment.Center).padding(32.dp),
             )
         }
+        if (state.notice.isNotBlank()) {
+            Text(
+                state.notice,
+                color = Color(0xFFFFD54F),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 56.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xCC1C1C1E))
+                    .clickable { vm.clearNotice() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
 
         if (controlsVisible && !pipMode) {
             // 顶部栏
@@ -273,19 +288,27 @@ fun PlayerScreen(
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        state.qualityOptions.forEach { q ->
-                            val label = when (q) { 0 -> "原画"; 2160 -> "2K"; else -> "${q}P" }
-                            Text(
-                                label,
-                                color = if (state.quality == q) colors.accent else Color.White.copy(alpha = 0.7f),
-                                fontWeight = if (state.quality == q) FontWeight.Bold else FontWeight.Normal,
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier
-                                    .clickable { vm.setQuality(q, player.currentPosition) }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                            )
-                        }
+                }
+                // 分辨率单独一行，放在倍速下方，避免被遮挡、方便点选
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("画质", color = Color.White.copy(alpha = 0.55f),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(end = 6.dp))
+                    state.qualityOptions.forEach { q ->
+                        val label = when (q) { 0 -> "原画"; 2160 -> "2K"; else -> "${q}P" }
+                        Text(
+                            label,
+                            color = if (state.quality == q) colors.accent else Color.White.copy(alpha = 0.7f),
+                            fontWeight = if (state.quality == q) FontWeight.Bold else FontWeight.Normal,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier
+                                .clickable { vm.setQuality(q, player.currentPosition) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
                     }
                 }
                 Spacer(Modifier.width(1.dp))
