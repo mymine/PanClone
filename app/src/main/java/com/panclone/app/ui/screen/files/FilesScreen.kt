@@ -166,7 +166,11 @@ fun FilesScreen(
         }
     }
 
+    val listKey = if (state.searching) "search_${state.searchSeq}" else state.path
+
     fun rememberScrollPosition() {
+        // 搜索结果不记录滚动位置（下次搜索永远从顶部）
+        if (state.searching) return
         if (state.viewMode == ViewMode.LIST) {
             vm.rememberScroll(
                 state.path,
@@ -203,27 +207,21 @@ fun FilesScreen(
         }
     }
 
-    LaunchedEffect(state.path, state.viewMode, state.loading, state.highlightedFsId) {
-        if (!state.loading && !state.searching && state.items.isNotEmpty()) {
-            val targetIndex = state.highlightedFsId?.let { id ->
-                state.items.indexOfFirst { it.fsId == id }.takeIf { it >= 0 }
-            }
-            if (targetIndex != null) {
-                lastScrollPos = 0L
-                if (state.viewMode == ViewMode.LIST) {
-                    listState.requestScrollToItem(targetIndex + 1)
-                } else {
-                    gridState.requestScrollToItem(targetIndex + 1)
-                }
-            } else {
-                val saved = vm.scrollPosition(state.path, state.viewMode)
-                if (state.viewMode == ViewMode.LIST) {
-                    listState.scrollToItem(saved.index.coerceAtMost(state.items.size), saved.offset)
-                } else {
-                    gridState.scrollToItem(saved.index.coerceAtMost(state.items.size), saved.offset)
-                }
-            }
+    // 列表身份变化（进目录/返回/面包屑/新搜索）时，首帧定位到保存位置；搜索永远顶部。
+    // 用LaunchedEffect而非动画scroll，数据加载与定位同帧完成，视觉上无滚动。
+    LaunchedEffect(listKey, state.loading) {
+        if (state.loading || state.items.isEmpty()) return@LaunchedEffect
+        val target = if (state.searching) {
+            ScrollPosition(0, 0)
+        } else {
+            vm.scrollPosition(listKey, state.viewMode)
         }
+        if (state.viewMode == ViewMode.LIST) {
+            listState.scrollToItem(target.index.coerceAtMost(state.items.size), target.offset)
+        } else {
+            gridState.scrollToItem(target.index.coerceAtMost(state.items.size), target.offset)
+        }
+        lastScrollPos = 0L
     }
 
     LaunchedEffect(state.message) {
@@ -291,10 +289,7 @@ fun FilesScreen(
                     )
                 }
                 state.viewMode == ViewMode.LIST -> LazyColumn(
-                    // 列表模式首项与顶栏之间留 3dp，避免第一个卡片被顶栏裁掉一点。
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 3.dp),
+                    modifier = Modifier.fillMaxSize().padding(top = 3.dp),
                     state = listState,
                 ) {
                     item { Spacer(Modifier.height(120.dp)) }
@@ -306,13 +301,8 @@ fun FilesScreen(
                             highlighted = file.fsId == state.highlightedFsId,
                             isFirst = index == 0,
                             isLast = index == state.items.lastIndex,
-                            onClick = {
-                                if (state.selectMode) vm.toggleSelect(file)
-                                else openItem(file)
-                            },
-                            onLongClick = {
-                                if (!state.selectMode) vm.beginSelect(file)
-                            },
+                            onClick = { if (state.selectMode) vm.toggleSelect(file) else openItem(file) },
+                            onLongClick = { if (!state.selectMode) vm.beginSelect(file) },
                             onMore = { vm.beginSelect(file) },
                         )
                     }
@@ -321,30 +311,19 @@ fun FilesScreen(
                 else -> LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(4),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 8.dp)
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                 ) {
-                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(4) }) {
-                        Spacer(Modifier.height(120.dp))
-                    }
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(4) }) { Spacer(Modifier.height(120.dp)) }
                     items(state.items, key = { it.fsId }) { f ->
                         FileGridCell(
                             file = f,
                             selected = f.fsId in state.selected,
                             highlighted = f.fsId == state.highlightedFsId,
-                            onClick = {
-                                if (state.selectMode) vm.toggleSelect(f)
-                                else openItem(f)
-                            },
-                            onLongClick = {
-                                if (!state.selectMode) vm.beginSelect(f)
-                            },
+                            onClick = { if (state.selectMode) vm.toggleSelect(f) else openItem(f) },
+                            onLongClick = { if (!state.selectMode) vm.beginSelect(f) },
                         )
                     }
-                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(4) }) {
-                        Spacer(Modifier.height(160.dp))
-                    }
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(4) }) { Spacer(Modifier.height(160.dp)) }
                 }
             }
         }

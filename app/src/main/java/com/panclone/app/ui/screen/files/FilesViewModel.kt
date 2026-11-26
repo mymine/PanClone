@@ -39,6 +39,8 @@ data class FilesUiState(
     // 搜索
     val searching: Boolean = false,
     val keyword: String = "",
+    /** 每次搜索自增，用于列表强制从顶部重建 */
+    val searchSeq: Int = 0,
     // 多选
     val selectMode: Boolean = false,
     val selected: Set<Long> = emptySet(),
@@ -84,12 +86,12 @@ class FilesViewModel : ViewModel() {
 
     init { load("/") }
 
-    fun rememberScroll(path: String, mode: ViewMode, index: Int, offset: Int) {
-        scrollPositions[path to mode] = ScrollPosition(index.coerceAtLeast(0), offset.coerceAtLeast(0))
+    fun rememberScroll(key: String, mode: ViewMode, index: Int, offset: Int) {
+        scrollPositions[key to mode] = ScrollPosition(index.coerceAtLeast(0), offset.coerceAtLeast(0))
     }
 
-    fun scrollPosition(path: String, mode: ViewMode): ScrollPosition =
-        scrollPositions[path to mode] ?: ScrollPosition(0, 0)
+    fun scrollPosition(key: String, mode: ViewMode): ScrollPosition =
+        scrollPositions[key to mode] ?: ScrollPosition(0, 0)
 
     // ---------------- 加载 ----------------
 
@@ -224,6 +226,7 @@ class FilesViewModel : ViewModel() {
             loading = true,
             error = "",
             highlightedFsId = null,
+            searchSeq = _state.value.searchSeq + 1,
         )
         if (key.isBlank()) { load(_state.value.path); return }
         viewModelScope.launch {

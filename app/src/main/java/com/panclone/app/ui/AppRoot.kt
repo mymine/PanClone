@@ -125,7 +125,6 @@ fun AppRoot(
 
     when (screen) {
         Screen.LOGIN -> LoginScreen(onLoggedIn = { screen = Screen.MAIN })
-        Screen.PLAYER -> PlayerScreen(file = current, onBack = { screen = Screen.MAIN })
         Screen.RECYCLE -> RecycleBinScreen(onBack = { screen = Screen.MAIN })
         Screen.MYSHARE -> MyShareScreen(onBack = { screen = Screen.MAIN })
         Screen.LOCAL_PICKER -> LocalFilePickerScreen(
@@ -154,7 +153,7 @@ fun AppRoot(
                 screen = Screen.MAIN
             },
         )
-        Screen.MAIN, Screen.AUDIO, Screen.PREVIEW -> {
+        Screen.MAIN, Screen.AUDIO, Screen.PREVIEW, Screen.PLAYER -> {
             val stateHolder = rememberSaveableStateHolder()
             val pageBackdrop = rememberLayerBackdrop()
             val filesVm: FilesViewModel = viewModel()
@@ -187,7 +186,7 @@ fun AppRoot(
                                 vm = filesVm,
                                 backdrop = pageBackdrop,
                                 onFabVisibility = { show -> fabShown = show },
-                                previewing = screen == Screen.PREVIEW,
+                                previewing = screen == Screen.PREVIEW || screen == Screen.PLAYER,
                                 onUpload = openUploadPicker,
                                 onOpenFile = { file, siblings ->
                                     val ext = file.name.substringAfterLast('.', "").lowercase()
@@ -340,6 +339,11 @@ fun AppRoot(
                             initialIndex = previewIndex,
                             onBack = { screen = Screen.MAIN },
                         )
+                    }
+                    // 视频播放也叠加在 MAIN 之上：MAIN 存活，文件列表不重建，
+                    // 从搜索结果点视频返回时原封不动。
+                    if (screen == Screen.PLAYER) {
+                        PlayerScreen(file = current, onBack = { screen = Screen.MAIN })
                     }
                 }
             }
