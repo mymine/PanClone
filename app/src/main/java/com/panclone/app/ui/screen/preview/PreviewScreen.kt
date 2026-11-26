@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -168,32 +171,34 @@ fun PreviewScreen(
             }
         }
 
-        ImageBottomBar(
-            file = currentFile,
-            backdrop = previewBackdrop,
-            moreExpanded = moreExpanded,
-            renameFile = renameFile,
-            onDownload = { downloadAll(context, listOf(currentFile)) },
-            onShare = { filesVm.openShare(listOf(currentFile)) },
-            onDelete = { deleteTarget = currentFile },
-            onMore = { moreExpanded = !moreExpanded },
-            onCopy = { filesVm.openDirPicker(true, listOf(currentFile)) },
-            onMove = { filesVm.openDirPicker(false, listOf(currentFile)) },
-            onRename = { renameFile = currentFile },
-            onRenameCancel = { renameFile = null },
-            onRenameConfirm = { name ->
-                if (name.isNotBlank()) {
-                    filesVm.rename(currentFile, name.trim())
-                    renameFile = null
-                    onBack()
-                }
-            },
-            onDetail = { filesVm.openDetail(currentFile) },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        )
+        if (controlsVisible) {
+            ImageBottomBar(
+                file = currentFile,
+                backdrop = previewBackdrop,
+                moreExpanded = moreExpanded,
+                renameFile = renameFile,
+                onDownload = { downloadAll(context, listOf(currentFile)) },
+                onShare = { filesVm.openShare(listOf(currentFile)) },
+                onDelete = { deleteTarget = currentFile },
+                onMore = { moreExpanded = !moreExpanded },
+                onCopy = { filesVm.openDirPicker(true, listOf(currentFile)) },
+                onMove = { filesVm.openDirPicker(false, listOf(currentFile)) },
+                onRename = { renameFile = currentFile },
+                onRenameCancel = { renameFile = null },
+                onRenameConfirm = { name ->
+                    if (name.isNotBlank()) {
+                        filesVm.rename(currentFile, name.trim())
+                        renameFile = null
+                        onBack()
+                    }
+                },
+                onDetail = { filesVm.openDetail(currentFile) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            )
+        }
     }
 
     deleteTarget?.let { file ->
@@ -335,8 +340,14 @@ private fun ImageBottomBar(
     LaunchedEffect(renameFile?.fsId) {
         if (renameFile != null) runCatching { focusRequester.requestFocus() }
     }
+    // 键盘弹出时把操作栏抬到 IME 上方，避免输入框被遮挡。
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
-    Box(modifier.clip(shape)) {
+    Box(
+        modifier
+            .clip(shape)
+            .padding(bottom = imeBottom),
+    ) {
         TopFadeBlur(backdrop = backdrop, modifier = Modifier.matchParentSize())
         Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.30f)))
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {

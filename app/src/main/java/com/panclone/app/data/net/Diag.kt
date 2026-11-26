@@ -96,6 +96,8 @@ object Diag {
     }
 
     /** 上传 roundtrip：precreate → superfile2 → create → 列表确认 → 回读校验 → 删除 */
+    private fun quoteJson(v: String): String = "\"" + v + "\""
+
     private fun uploadRoundtrip(token: String, cookie: String, dev: String) {
         val size = 512 * 1024
         val data = ByteArray(size) { ((it * 31 + 7) % 251).toByte() }
@@ -105,7 +107,8 @@ object Diag {
         // 1) 预创建（web 接口）
         val pre = post(
             "$PAN/api/precreate?app_id=250528&channel=chunlei&clienttype=0&web=1",
-            "path=${enc(path)}&size=$size&autoinit=1&rtype=2&block_list=${enc("[\"$md5\"]")}",
+            "path=${enc(path)}&size=$size&autoinit=1&rtype=2&block_list=" +
+                java.net.URLEncoder.encode("[" + quoteJson(md5) + "]", "UTF-8"),
             cookie, UA_PCS,
         )
         log("u1) precreate => ${pre.take(260)}")
@@ -126,7 +129,8 @@ object Diag {
         // 3) 创建文件
         val cr = post(
             "$PAN/api/create?app_id=250528&channel=chunlei&clienttype=0&web=1&bdstoken=${enc(token)}",
-            "path=${enc(path)}&size=$size&uploadid=${enc(uploadid)}&block_list=${enc("[\"$md5\"]")}&rtype=2",
+            "path=${enc(path)}&size=$size&uploadid=${enc(uploadid)}&block_list=" +
+                java.net.URLEncoder.encode("[" + quoteJson(md5) + "]", "UTF-8") + "&rtype=2",
             cookie, UA_PCS,
         )
         log("u3) create => ${cr.take(260)}")
@@ -192,7 +196,8 @@ object Diag {
         fun seed(path: String): Boolean {
             val pre = post(
                 "$PAN/api/precreate?app_id=250528&channel=chunlei&clienttype=0&web=1",
-                "path=${enc(path)}&size=$size&autoinit=1&rtype=2&block_list=${enc("[\"$md5\"]")}",
+                "path=${enc(path)}&size=$size&autoinit=1&rtype=2&block_list=" +
+                    java.net.URLEncoder.encode("[" + quoteJson(md5) + "]", "UTF-8"),
                 cookie, UA_PCS,
             )
             val upid = Regex("\"uploadid\":\"([^\"]+)\"").find(pre)?.groupValues?.get(1).orEmpty()
@@ -203,7 +208,8 @@ object Diag {
             )
             val cr = post(
                 "$PAN/api/create?app_id=250528&channel=chunlei&clienttype=0&web=1&bdstoken=${enc(token)}",
-                "path=${enc(path)}&size=$size&uploadid=${enc(upid)}&block_list=${enc("[\"$md5\"]")}&rtype=2",
+                "path=${enc(path)}&size=$size&uploadid=${enc(upid)}&block_list=" +
+                    enc("[" + quoteJson(md5) + "]") + "&rtype=2",
                 cookie, UA_PCS,
             )
             return errno0(cr)

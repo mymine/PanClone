@@ -134,6 +134,10 @@ class ShareLinkViewModel : ViewModel() {
 
     private fun load(directory: String) {
         val request = _state.value.request ?: return
+        if (App.instance.session.cookie.isBlank()) {
+            _state.value = _state.value.copy(error = "请先登录百度网盘，再打开分享链接")
+            return
+        }
         _state.value = _state.value.copy(loading = true, error = "")
         viewModelScope.launch {
             repo.list(request, directory)

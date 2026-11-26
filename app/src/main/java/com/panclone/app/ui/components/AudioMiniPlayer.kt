@@ -5,10 +5,10 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,16 +23,23 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,8 +57,14 @@ import com.panclone.app.player.AudioPlaybackManager
 import com.panclone.app.ui.screen.player.NowPlayingAlbumArtShape
 import com.panclone.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
-/** 位于悬浮底栏上方，玻璃参数与原底栏外层保持一致。 */
+/**
+ * 底栏上方的迷你播放器。
+ * 左右跟手拖动超过阈值即移除（并停掉后台服务）；上拉跟手超过阈值直接展开全屏播放器。
+ * 图标点击不会命中拖动手势，因此上一曲/下一曲能正常响应。
+ */
 @Composable
 fun AudioMiniPlayer(
     title: String,
@@ -60,16 +73,25 @@ fun AudioMiniPlayer(
     isPlaying: Boolean,
     backdrop: Backdrop,
     onOpen: () -> Unit,
+    onDismissed: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
-    val light = androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() >= 0.5f
+    val light = MaterialTheme.colorScheme.background.luminance() >= 0.5f
     val container = if (light) Color(0xFFFAFAFA).copy(alpha = 0.55f)
     else Color(0xFF121212).copy(alpha = 0.55f)
+    val scope = rememberCoroutineScope()
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier
             .height(64.dp)
+            .graphicsLayer {
+                translationX = offsetX
+                translationY = offsetY
+                alpha = (1f - abs(offsetX) / 480f).coerceIn(0.25f, 1f)
+            }
             .drawBackdrop(
                 backdrop = backdrop,
                 shape = { Capsule() },
@@ -80,6 +102,31 @@ fun AudioMiniPlayer(
                 },
                 onDrawSurface = { drawRect(container) },
             )
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDrag = { change, drag ->
+                        change.consume()
+                        offsetX += drag.x
+                        offsetY = (offsetY + drag.y).coerceIn(-160f, 0f)
+                    },
+                    onDragEnd = {
+                        when {
+                            abs(offsetX) > 180f -> {
+                                AudioPlaybackManager.dismissAndStop()
+                                onDismissed()
+                            }
+                            offsetY < -110f -> onOpen()
+                        }
+                        offsetX = 0f
+                        offsetY = 0f
+                    },
+                    onDragCancel = {
+                        offsetX = 0f
+                        offsetY = 0f
+                    },
+                )
+            }
+            // 整条只负责“点开完整播放器”；左右滑移除、上拉展开由前面的拖动手势处理。
             .clickable(onClick = onOpen),
     ) {
         Row(
@@ -88,11 +135,7 @@ fun AudioMiniPlayer(
                 .padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RotatingAlbumArt(
-                model = artwork,
-                isPlaying = isPlaying,
-                size = 48.dp,
-            )
+            RotatingAlbumArt(model = artwork, isPlaying = isPlaying, size = 48.dp)
             Spacer(Modifier.width(10.dp))
             Text(
                 title.ifBlank { "正在播放" },
@@ -103,10 +146,10 @@ fun AudioMiniPlayer(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { AudioPlaybackManager.previous() }, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = AudioPlaybackManager::previous, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.SkipPrevious, "上一曲", tint = colors.textPrimary)
             }
-            IconButton(onClick = { AudioPlaybackManager.playOrPause() }, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = AudioPlaybackManager::playOrPause, modifier = Modifier.size(40.dp)) {
                 Icon(
                     if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     "播放/暂停",
@@ -114,7 +157,7 @@ fun AudioMiniPlayer(
                     modifier = Modifier.size(25.dp),
                 )
             }
-            IconButton(onClick = { AudioPlaybackManager.next() }, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = AudioPlaybackManager::next, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.SkipNext, "下一曲", tint = colors.textPrimary)
             }
         }

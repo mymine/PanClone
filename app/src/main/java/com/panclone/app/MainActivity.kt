@@ -36,11 +36,19 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var themeMode by remember { mutableStateOf(session.themeMode) }
-            // 夜间模式：系统状态栏/导航栏图标用浅色（否则深底上看不清）
+            // 以实际生效主题为准；SYSTEM 模式不能一律当作浅色，否则深色桌面上图标会看不见。
             androidx.compose.runtime.LaunchedEffect(themeMode) {
+                val dark = when (themeMode) {
+                    com.panclone.app.data.model.ThemeMode.DARK -> true
+                    com.panclone.app.data.model.ThemeMode.LIGHT -> false
+                    com.panclone.app.data.model.ThemeMode.SYSTEM ->
+                        (resources.configuration.uiMode and
+                            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                            android.content.res.Configuration.UI_MODE_NIGHT_YES
+                }
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
-                controller.isAppearanceLightStatusBars = themeMode != com.panclone.app.data.model.ThemeMode.DARK
-                controller.isAppearanceLightNavigationBars = themeMode != com.panclone.app.data.model.ThemeMode.DARK
+                controller.isAppearanceLightStatusBars = !dark
+                controller.isAppearanceLightNavigationBars = !dark
             }
             AppTheme(themeMode = themeMode) {
                 AppRoot(
@@ -63,7 +71,34 @@ class MainActivity : ComponentActivity() {
             android.content.Intent.ACTION_SEND -> intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
             else -> null
         }
-        (application as? App)?.deepLinks?.submit(raw)
+        val app = application as? App
+        app?.deepLinks?.submit(raw)
+
+        if (intent?.action == android.content.Intent.ACTION_SEND ||
+            intent?.action == android.content.Intent.ACTION_SEND_MULTIPLE
+        ) {
+            val uris = buildList {
+                intent.clipData?.let { clip ->
+                    for (index in 0 until clip.itemCount) clip.getItemAt(index).uri?.let(::add)
+                }
+                @Suppress("DEPRECATION")
+                if (intent.action == android.content.Intent.ACTION_SEND) {
+                    intent.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)?.let(::add)
+                } else {
+                    intent.getParcelableArrayListExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)
+                        ?.let(::addAll)
+                }
+            }
+            uris.forEach { uri ->
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+            }
+            app?.externalUploads?.submit(uris)
+        }
     }
 
     override fun onPictureInPictureModeChanged(

@@ -117,16 +117,12 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var lockedLandscape by remember { mutableStateOf(false) }
 
-    fun leavePlayer() {
-        if (player.isPlaying && activity != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            controlsVisible = false
-            activity.enterPictureInPictureMode(videoPipParams(autoEnter = true))
-        } else {
-            onBack()
-        }
+    // 返回键与顶部返回始终是正常退出，绝不进入画中画；
+    // 只有按 Home 离开任务时才由系统自动进入画中画。
+    BackHandler {
+        if (pipMode) return@BackHandler
+        onBack()
     }
-
-    BackHandler { leavePlayer() }
 
     LaunchedEffect(isPlaying, activity) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -200,7 +196,7 @@ fun PlayerScreen(
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { leavePlayer() }) {
+                IconButton(onClick = onBack) {
                     Icon(Icons.Default.ArrowBack, "返回", tint = Color.White)
                 }
                 Text(

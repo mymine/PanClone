@@ -68,6 +68,8 @@ class BaiduShareRepository {
                     if (verified.isBlank()) error("提取码校验失败，请检查提取码或分享状态")
                     randsk[code] = verified
                 }
+                // 实测：未登录访问 share/list 返回 9019 need verify；必须带登录 Cookie 才能进入分享校验流程。
+                if (App.instance.session.cookie.isBlank()) error("请先登录百度网盘，再打开分享链接")
                 val token = App.instance.api.bdstoken()
                 val short = if (code.startsWith("1") && code.length > 8) code.substring(1) else code
                 val url = "https://pan.baidu.com/share/list".toHttpUrl().newBuilder().apply {

@@ -12,16 +12,29 @@ import com.panclone.app.R
 class AudioPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
 
+    companion object {
+        const val ACTION_STOP_SERVICE = "com.panclone.app.action.STOP_AUDIO_SERVICE"
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_SERVICE) {
+            session?.player?.stop()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this).build().apply {
             setWakeMode(C.WAKE_MODE_NETWORK)
         }
         session = MediaSession.Builder(this, player).build()
-        val notificationProvider = DefaultMediaNotificationProvider.Builder(this).build().apply {
+        val provider = DefaultMediaNotificationProvider.Builder(this).build().apply {
             setSmallIcon(R.drawable.ic_notification)
         }
-        setMediaNotificationProvider(notificationProvider)
+        setMediaNotificationProvider(provider)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

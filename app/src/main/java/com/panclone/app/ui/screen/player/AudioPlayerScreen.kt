@@ -80,12 +80,14 @@ fun AudioPlayerScreen(
     var dragging by remember { mutableStateOf(false) }
     var sliderValue by remember { mutableStateOf(0f) }
 
+    // 从主界面点进来时队列已在 AppRoot 建立，这里只兜底处理“尚无可播曲目”的情况。
     LaunchedEffect(files, initialIndex) {
-        val sameQueue = playback.queue.map { it.fsId } == files.map { it.fsId }
-        if (!sameQueue || !playback.hasMedia) AudioPlaybackManager.playQueue(files, initialIndex)
+        if (!playback.hasMedia) {
+            AudioPlaybackManager.playQueue(files, initialIndex.coerceIn(files.indices))
+        }
     }
 
-    val queue = playback.queue.ifEmpty { files }
+    val queue = files
     val currentFile = queue.firstOrNull { it.fsId == playback.mediaId }
         ?: queue.getOrNull(playback.index.coerceIn(queue.indices))
         ?: files.getOrNull(initialIndex.coerceIn(files.indices))

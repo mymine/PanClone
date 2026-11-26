@@ -2,8 +2,6 @@ package com.panclone.app.ui.screen.files
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -66,7 +65,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import coil3.compose.AsyncImage
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -378,6 +376,7 @@ fun FilesScreen(
                     Box(
                         Modifier
                             .size(40.dp)
+                            .clip(CircleShape)
                             .clickable { showSort = true },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -428,7 +427,10 @@ fun FilesScreen(
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SelectToolbar(
                     count = state.selected.size,
-                    onDownload = { downloadAll(ctx, state.selectedFiles) },
+                    onDownload = {
+                        downloadAll(ctx, state.selectedFiles)
+                        vm.cancelSelect()
+                    },
                     onDelete = { deleteTargets = state.selectedFiles },
                     onShare = { vm.openShare(state.selectedFiles) },
                     onRename = { state.selectedFiles.singleOrNull()?.let { renameTarget = it } },
@@ -708,24 +710,22 @@ private fun FileRow(
     val colors = LocalAppColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
-        label = "rowPress",
-    )
-    val shape = RoundedCornerShape(
-        topStart = if (isFirst) Radius.card else 0.dp,
-        topEnd = if (isFirst) Radius.card else 0.dp,
-        bottomStart = if (isLast) Radius.card else 0.dp,
-        bottomEnd = if (isLast) Radius.card else 0.dp,
-    )
+    val shape = if (selected) {
+        RoundedCornerShape(Radius.card)
+    } else {
+        RoundedCornerShape(
+            topStart = if (isFirst) Radius.card else 0.dp,
+            topEnd = if (isFirst) Radius.card else 0.dp,
+            bottomStart = if (isLast) Radius.card else 0.dp,
+            bottomEnd = if (isLast) Radius.card else 0.dp,
+        )
+    }
 
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .height(60.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(
                 when {
@@ -1002,10 +1002,13 @@ private fun SelectToolbar(
             backdrop = backdrop,
             modifier = Modifier.matchParentSize(),
         )
+        val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
         Column(
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                // 键盘弹出时把整个操作栏抬到输入法上方，重命名输入框才不会被遮挡。
+                .padding(bottom = imeBottom)
                 .padding(vertical = 8.dp),
         ) {
             if (renameFile != null) {

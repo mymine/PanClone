@@ -3,8 +3,6 @@ package com.panclone.app.ui
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,6 +36,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.panclone.app.App
 import com.panclone.app.player.AudioPlaybackManager
 import com.panclone.app.data.ShareLinkRequest
+import com.panclone.app.data.UploadCoordinator
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
 import com.panclone.app.ui.components.AudioMiniPlayer
@@ -44,14 +44,20 @@ import com.panclone.app.ui.components.FloatingActionFab
 import com.panclone.app.ui.components.LiquidGlassTabBar
 import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
+import com.panclone.app.ui.ios.Ios26Action
+import com.panclone.app.ui.ios.Ios26ActionSheet
+import com.panclone.app.ui.screen.files.DirPickerDialog
 import com.panclone.app.ui.screen.files.FilesViewModel
 import com.panclone.app.ui.screen.files.thumbUrlOf
+import com.panclone.app.ui.screen.local.LocalFilePickerScreen
+import com.panclone.app.ui.screen.local.LocalPickerMode
 import com.panclone.app.ui.screen.login.LoginScreen
+import com.panclone.app.ui.screen.music.MusicScreen
 import com.panclone.app.ui.screen.player.AudioPlayerScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
 import com.panclone.app.ui.screen.preview.PreviewScreen
 import com.panclone.app.ui.screen.settings.SettingsScreen
-import com.panclone.app.ui.screen.sharelink.ShareLinkScreen
+import com.panclone.app.ui.screen.sharelink.ShareLinkDialog
 import com.panclone.app.ui.screen.transfer.TransferScreen
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.ui.theme.LocalPageBackdrop
@@ -59,7 +65,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO, SHARE_LINK }
+private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO, LOCAL_PICKER }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
@@ -77,6 +83,10 @@ private fun buildNavItems(avatarUrl: String?) = listOf(
         "传输",
         iconRes = com.panclone.app.R.drawable.tab_transfer_nor,
         iconResSelected = com.panclone.app.R.drawable.tab_transfer_pre,
+    ),
+    NavItem(
+        "音乐",
+        icon = androidx.compose.material.icons.Icons.Outlined.MusicNote,
     ),
     NavItem(
         "我的",
@@ -98,19 +108,47 @@ fun AppRoot(
     var previewItems by remember { mutableStateOf<List<PanFile>>(emptyList()) }
     var previewIndex by remember { mutableIntStateOf(0) }
     var activeShareLink by remember { mutableStateOf<ShareLinkRequest?>(null) }
+    var localPickerMode by remember { mutableStateOf(LocalPickerMode.FILES) }
+    var uploadChoiceVisible by remember { mutableStateOf(false) }
+    var uploadRemoteDir by remember { mutableStateOf("/") }
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
     val avatarUrl by session.avatarUrlFlow.collectAsState()
     val playback by AudioPlaybackManager.state.collectAsState()
     val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
     val pendingShareLink by App.instance.deepLinks.pending.collectAsState()
+    val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
 
     LaunchedEffect(pendingShareLink, loggedIn) {
         if (loggedIn && pendingShareLink != null) {
             activeShareLink = pendingShareLink
-            screen = Screen.SHARE_LINK
             App.instance.deepLinks.consume()
         }
+    }
+
+    // 复制分享文本后回到 App：剪贴板里若有百度分享链接，直接弹窗。
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, loggedIn) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && loggedIn) {
+                val clipboard = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
+                    ?.getItemAt(0)?.coerceToText(ctx)?.toString()
+                val parsed = App.instance.deepLinks.let { manager ->
+                    com.panclone.app.data.DeepLinkManager.parse(text)
+                }
+                if (parsed != null) {
+                    // 同一条链接只自动弹一次，避免每次回到前台都重复打扰。
+                    val last = ctx.getSharedPreferences("deep_link", 0).getString("last_clip", "")
+                    if (parsed.raw != last) {
+                        ctx.getSharedPreferences("deep_link", 0).edit().putString("last_clip", parsed.raw).apply()
+                        activeShareLink = parsed
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     BackHandler(
@@ -132,20 +170,32 @@ fun AppRoot(
             initialIndex = previewIndex,
             onBack = { screen = Screen.MAIN },
         )
-        Screen.SHARE_LINK -> {
-            val request = activeShareLink
-            if (request != null) {
-                ShareLinkScreen(
-                    request = request,
-                    onBack = {
-                        activeShareLink = null
-                        screen = Screen.MAIN
-                    },
-                )
-            } else {
-                LaunchedEffect(Unit) { screen = Screen.MAIN }
-            }
-        }
+        Screen.LOCAL_PICKER -> LocalFilePickerScreen(
+            mode = localPickerMode,
+            onCancel = { screen = Screen.MAIN },
+            onFilesSelected = { files ->
+                if (files.isNotEmpty()) {
+                    UploadCoordinator.uploadFiles(files, uploadRemoteDir) { count, error ->
+                        Toast.makeText(
+                            ctx,
+                            error ?: "已加入上传队列 $count 项",
+                            if (error == null) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+                screen = Screen.MAIN
+            },
+            onFolderSelected = { folder ->
+                UploadCoordinator.uploadFolder(folder, uploadRemoteDir) { count, error ->
+                    Toast.makeText(
+                        ctx,
+                        error ?: "已保留目录结构并加入上传队列 $count 项",
+                        if (error == null) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                    ).show()
+                }
+                screen = Screen.MAIN
+            },
+        )
 
         Screen.MAIN -> {
             val stateHolder = rememberSaveableStateHolder()
@@ -158,24 +208,19 @@ fun AppRoot(
             // FAB 显隐：上滑显示、下滑隐藏、静止保持（由文件页滚动方向驱动）
             var fabShown by remember { mutableStateOf(false) }
 
-            // 上传：系统文件选择器（修复 PendingPicker 回调无人投递导致上传无反应）
-            var uploadRemoteDir by remember { mutableStateOf("/") }
-            val uploadLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.OpenMultipleDocuments(),
-            ) { uris ->
-                if (uris.isEmpty()) return@rememberLauncherForActivityResult
-                Toast.makeText(ctx, "已加入上传队列 ${uris.size} 项", Toast.LENGTH_SHORT).show()
-                CoroutineScope(Dispatchers.IO).launch {
-                    uris.forEach { uri ->
-                        val f = copyToCache(ctx, uri) ?: return@forEach
-                        val t = App.instance.transfers.addUpload(f, uploadRemoteDir)
-                        App.instance.transfers.start(t.id)
-                    }
-                }
-            }
             val openUploadPicker = {
                 uploadRemoteDir = filesState.path
-                uploadLauncher.launch(arrayOf("*/*"))
+                if (!android.os.Environment.isExternalStorageManager()) {
+                    ctx.startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            android.net.Uri.parse("package:${ctx.packageName}"),
+                        ),
+                    )
+                    Toast.makeText(ctx, "请先授予所有文件访问权限", Toast.LENGTH_LONG).show()
+                } else {
+                    uploadChoiceVisible = true
+                }
             }
 
             CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
@@ -191,6 +236,7 @@ fun AppRoot(
                                     val ext = file.name.substringAfterLast('.', "").lowercase()
                                     when {
                                         ext in VIDEO_EXTS -> {
+                                            AudioPlaybackManager.stopForVideo()
                                             current = file
                                             screen = Screen.PLAYER
                                         }
@@ -215,6 +261,16 @@ fun AppRoot(
                             )
                             1 -> Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
                                 TransferScreen()
+                            }
+                            2 -> Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                                MusicScreen(
+                                    onPlay = { queue, index ->
+                                        previewItems = queue
+                                        previewIndex = index.coerceIn(queue.indices)
+                                        AudioPlaybackManager.playQueue(previewItems, previewIndex)
+                                        screen = Screen.AUDIO
+                                    },
+                                )
                             }
                             else -> Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
                                 SettingsScreen(onThemeModeChange = onThemeModeChange)
@@ -256,6 +312,7 @@ fun AppRoot(
                                 previewIndex = playback.index.coerceIn(playback.queue.indices)
                                 screen = Screen.AUDIO
                             },
+                            onDismissed = {},
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth(0.92f)
@@ -273,6 +330,59 @@ fun AppRoot(
                     }
                 }
             }
+        }
+    }
+
+
+    activeShareLink?.let { request ->
+        ShareLinkDialog(
+            request = request,
+            onDismiss = { activeShareLink = null },
+        )
+    }
+
+    if (uploadChoiceVisible) {
+        Ios26ActionSheet(
+            title = "上传内容",
+            actions = listOf(
+                Ios26Action("上传文件") {
+                    uploadChoiceVisible = false
+                    localPickerMode = LocalPickerMode.FILES
+                    screen = Screen.LOCAL_PICKER
+                },
+                Ios26Action("上传文件夹（保留目录树）") {
+                    uploadChoiceVisible = false
+                    localPickerMode = LocalPickerMode.FOLDER
+                    screen = Screen.LOCAL_PICKER
+                },
+            ),
+            onDismiss = { uploadChoiceVisible = false },
+        )
+    }
+
+    pendingExternalUpload?.let { pending ->
+        if (loggedIn) {
+            DirPickerDialog(
+                title = "第三方分享上传到",
+                count = pending.uris.size,
+                onDismiss = { App.instance.externalUploads.consume() },
+                onPick = { destination ->
+                    val uris = pending.uris
+                    App.instance.externalUploads.consume()
+                    CoroutineScope(Dispatchers.IO).launch {
+                        val files = uris.mapNotNull { copyToCache(ctx, it) }
+                        kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            UploadCoordinator.uploadFiles(files, destination) { count, error ->
+                                Toast.makeText(
+                                    ctx,
+                                    error ?: "已加入上传队列 $count 项",
+                                    if (error == null) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
+                    }
+                },
+            )
         }
     }
 }
