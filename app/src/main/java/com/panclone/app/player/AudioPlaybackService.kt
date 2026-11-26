@@ -63,7 +63,7 @@ class AudioPlaybackService : MediaSessionService() {
             repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
             // 音频焦点：被别的软件打断时自动暂停，焦点恢复后自动继续
             setAudioAttributes(
-                androidx.media3.common.android.media.AudioAttributes.Builder()
+                androidx.media3.common.AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
@@ -77,9 +77,9 @@ class AudioPlaybackService : MediaSessionService() {
         setMediaNotificationProvider(provider)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(androidx.media3.common.C.USAGE_MEDIA)
-                .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build())
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener(focusListener)
