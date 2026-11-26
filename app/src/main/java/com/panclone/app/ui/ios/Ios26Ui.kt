@@ -112,6 +112,7 @@ fun Ios26Dialog(
 ) {
     val scope = rememberCoroutineScope()
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val cardColor = ios26CardColor()
     var visible by remember { mutableStateOf(false) }
     val progress by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
@@ -215,14 +216,14 @@ fun Ios26Dialog(
                                     blur(8.dp.toPx())
                                     lens(24.dp.toPx(), 24.dp.toPx())
                                 },
-                                onDrawSurface = { drawRect(ios26CardColor()) },
+                                onDrawSurface = { drawRect(cardColor) },
                             )
                         } else {
                             Modifier.background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        ios26CardColor(),
-                                        ios26CardColor().copy(alpha = ios26CardColor().alpha * 0.92f),
+                                        cardColor,
+                                        cardColor.copy(alpha = cardColor.alpha * 0.92f),
                                     )
                                 )
                             )
