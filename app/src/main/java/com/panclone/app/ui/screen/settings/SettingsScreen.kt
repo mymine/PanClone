@@ -131,10 +131,10 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.width(6.dp))
                     Image(
-                        painter = painterResource(if (vipActive) R.drawable.ic_svip1 else R.drawable.ic_svip0),
+                        painter = painterResource(if (vipActive) R.drawable.ic_svip0 else R.drawable.ic_svip1),
                         contentDescription = if (vipActive) "会员" else "会员已过期",
-                        modifier = Modifier.height(15.dp),
-                        contentScale = ContentScale.FillHeight,
+                        modifier = if (vipActive) Modifier.height(15.dp) else Modifier.width(30.dp).height(14.dp),
+                        contentScale = ContentScale.FillBounds,
                     )
                 }
                 Spacer(Modifier.height(2.dp))

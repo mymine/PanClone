@@ -400,11 +400,15 @@ class PanApi(private val cookieProvider: () -> String) {
                 Request.Builder().url(u)
                     .header("User-Agent", UA_WEB)
                     .header("Cookie", auth())
-                    .get()
+                    .post("method=query".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
                     .build()
             ).execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
-        return parse<VipQueryResponse>(text) ?: VipQueryResponse()
+        val resp = parse<VipQueryResponse>(text)
+        if (resp == null || (resp.current == null && resp.previous == null)) {
+            android.util.Log.w("PanApi", "vipQuery fail, resp=" + text.take(300))
+        }
+        return resp ?: VipQueryResponse()
     }
 
     suspend fun cancelShare(shareIds: List<Long>): SimpleResponse {
