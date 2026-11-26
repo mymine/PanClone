@@ -85,6 +85,15 @@ class FileRepository(private val api: PanApi) {
         if (url.isNotBlank()) Result.Ok(url) else Result.Err("获取直链失败")
     }
 
+    /** 网页版省流播放 URL（m3u8）。quality: 2160/720/480/360。 */
+    suspend fun videoStream(path: String, quality: Int): Result<String> = withContext(Dispatchers.IO) {
+        runCatching { api.videoStreamUrl(path, quality) }
+            .fold(
+                onSuccess = { url -> if (url.isNotBlank()) Result.Ok(url) else Result.Err("获取视频流失败") },
+                onFailure = { Result.Err(it.message ?: "获取视频流失败") },
+            )
+    }
+
     // ==================== 音频分类列表 ====================
 
     /** category=2 音频；分页抓取直到不足 num 或超限。 */

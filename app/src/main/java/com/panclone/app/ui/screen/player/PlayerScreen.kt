@@ -79,7 +79,7 @@ fun PlayerScreen(
     LaunchedEffect(file) { file?.let { vm.load(it) } }
 
     // 直链就绪前不创建播放器
-    if (vm.url.isBlank()) {
+    if (state.url.isBlank()) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             if (state.error.isNotBlank()) {
                 Text(state.error, color = Color.White, modifier = Modifier.padding(32.dp))
@@ -99,17 +99,23 @@ fun PlayerScreen(
         return
     }
 
-    val player = remember {
+    val player = remember(state.url) {
         ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(vm.url))
+            setMediaItem(MediaItem.fromUri(state.url))
             playWhenReady = true
             prepare()
-            seekTo(vm.startPositionMs)
         }
+    }
+    // 切画质/重建后恢复进度与倍速
+    LaunchedEffect(player, state.resumePositionMs, speed) {
+        if (state.resumePositionMs > 0 && player.duration > 0) {
+            player.seekTo(state.resumePositionMs.coerceAtMost(player.duration))
+        }
+        player.setPlaybackSpeed(speed)
     }
 
     var isPlaying by remember { mutableStateOf(true) }
-    var position by remember { mutableLongStateOf(vm.startPositionMs) }
+    var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var sliderPos by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
@@ -131,7 +137,7 @@ fun PlayerScreen(
     }
 
     // 进度轮询
-    LaunchedEffect(Unit) {
+    LaunchedEffect(player) {
         while (true) {
             position = player.currentPosition
             duration = player.duration.coerceAtLeast(0)
@@ -144,7 +150,7 @@ fun PlayerScreen(
         }
     }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(player) {
         onDispose {
             vm.saveProgress(position, duration)
             player.release()
@@ -255,18 +261,29 @@ fun PlayerScreen(
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        listOf(0.5f, 1f, 1.5f, 2f).forEach { s ->
+                        listOf(0.5f, 1f, 1.5f, 2f).forEach { sp ->
                             Text(
-                                "${s}x",
-                                color = if (speed == s) colors.accent else Color.White.copy(alpha = 0.7f),
-                                fontWeight = if (speed == s) FontWeight.Bold else FontWeight.Normal,
+                                "${sp}x",
+                                color = if (speed == sp) colors.accent else Color.White.copy(alpha = 0.7f),
+                                fontWeight = if (speed == sp) FontWeight.Bold else FontWeight.Normal,
                                 style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier
-                                    .clickable {
-                                        speed = s
-                                        player.setPlaybackSpeed(s)
-                                    }
+                                    .clickable { speed = sp; player.setPlaybackSpeed(sp) }
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        state.qualityOptions.forEach { q ->
+                            val label = when (q) { 0 -> "原画"; 2160 -> "2K"; else -> "${q}P" }
+                            Text(
+                                label,
+                                color = if (state.quality == q) colors.accent else Color.White.copy(alpha = 0.7f),
+                                fontWeight = if (state.quality == q) FontWeight.Bold else FontWeight.Normal,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier
+                                    .clickable { vm.setQuality(q, player.currentPosition) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
                             )
                         }
                     }

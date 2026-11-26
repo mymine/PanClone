@@ -187,6 +187,7 @@ fun AppRoot(
                                 vm = filesVm,
                                 backdrop = pageBackdrop,
                                 onFabVisibility = { show -> fabShown = show },
+                                previewing = screen == Screen.PREVIEW,
                                 onUpload = openUploadPicker,
                                 onOpenFile = { file, siblings ->
                                     val ext = file.name.substringAfterLast('.', "").lowercase()

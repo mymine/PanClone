@@ -756,6 +756,97 @@ class PanApi(private val cookieProvider: () -> String) {
         link
     }
 
+    // ---------------- 网页版视频流（/api/streaming，省流 m3u8） ----------------
+
+    /** 缓存视频页注入的 jsToken（短时有效，进入播放取一次即可）。 */
+    private var cachedJsToken: Pair<String, Long>? = null
+
+    /** 请求 /pfile/video HTML，从中提取 window.jsToken。 */
+    private suspend fun videoJsToken(path: String): String {
+        val cached = cachedJsToken
+        if (cached != null && System.currentTimeMillis() - cached.second < 30 * 60_000L && cached.first.isNotBlank()) {
+            return cached.first
+        }
+        val url = "$BASE/pfile/video".toHttpUrl().newBuilder().apply {
+            addQueryParameter("path", path)
+            addQueryParameter("theme", "light")
+            addQueryParameter("view_from", "personal_file")
+            addQueryParameter("from", "home")
+        }.build().toString()
+        val html = withContext(Dispatchers.IO) {
+            runCatching {
+                client.newCall(
+                    Request.Builder().url(url)
+                        .header("User-Agent", UA_WEB)
+                        .header("Cookie", auth())
+                        .get().build()
+                ).execute().use { it.body?.string().orEmpty() }
+            }.getOrDefault("")
+        }
+        // HTML 里是 eval(decodeURIComponent('...fn%28%22TOKEN%22%29...'))
+        val token = Regex("fn%28%22([0-9A-Fa-f]+)%22%29").find(html)?.groupValues?.get(1)
+            ?: Regex("window\\.jsToken\\s*=\\s*\"([0-9A-Fa-f]+)\"").find(html)?.groupValues?.get(1)
+            ?: ""
+        android.util.Log.i("PanApi", "videoJsToken len=${token.length} htmlLen=${html.length}")
+        if (token.isNotBlank()) cachedJsToken = token to System.currentTimeMillis()
+        return token
+    }
+
+    /**
+     * 网页版省流播放：返回带 adToken 的 /api/streaming URL（ExoPlayer 直接请求得到 m3u8）。
+     * quality: 720 -> M3U8_AUTO_720（原画/高清，需 SVIP）, 480 -> 流畅, 360 -> 省流。
+     * 流程（抓包验证）：第一次请求返回 errno=133 + adToken，带 adToken 第二次即为 m3u8。
+     */
+    suspend fun videoStreamUrl(path: String, quality: Int): String = withContext(Dispatchers.IO) {
+        val jsToken = videoJsToken(path)
+        val bdstoken = bdstoken()
+        val type = when (quality) {
+            2160 -> "M3U8_AUTO_2K"
+            720 -> "M3U8_AUTO_720"
+            360 -> "M3U8_AUTO_360"
+            else -> "M3U8_AUTO_480"
+        }
+        fun build(adToken: String): String = "$BASE/api/streaming".toHttpUrl().newBuilder().apply {
+            addQueryParameter("app_id", APP_ID)
+            addQueryParameter("clienttype", "0")
+            addQueryParameter("channel", "chunlei")
+            addQueryParameter("web", "1")
+            addQueryParameter("isplayer", "1")
+            addQueryParameter("check_blue", "1")
+            addQueryParameter("bdstoken", bdstoken)
+            addQueryParameter("path", path)
+            addQueryParameter("vip", "0")
+            addQueryParameter("jsToken", jsToken)
+            addQueryParameter("type", type)
+            addQueryParameter("trans", "")
+            if (adToken.isNotBlank()) addQueryParameter("adToken", adToken)
+        }.build().toString()
+
+        fun fetch(url: String): String = runCatching {
+            client.newCall(
+                Request.Builder().url(url)
+                    .header("User-Agent", UA_WEB)
+                    .header("Cookie", auth())
+                    .header("Referer", "$BASE/pfile/video")
+                    .get().build()
+            ).execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+
+        val first = fetch(build(""))
+        val adToken = runCatching { json.parseToJsonElement(first).jsonObject["adToken"]?.jsonPrimitive?.content.orEmpty() }
+            .getOrDefault("")
+        val second = fetch(build(adToken))
+        android.util.Log.i("PanApi", "videoStreamUrl type=$type jsToken=${jsToken.length} adToken=${adToken.length} second=${second.take(1)}")
+        // 成功时第二步返回 m3u8 文本；失败返回 JSON（errno=31341 权限不足等），不能当 URL 用。
+        if (second.trimStart().startsWith("#EXTM3U")) {
+            build(adToken)
+        } else {
+            val errno = runCatching { json.parseToJsonElement(second).jsonObject["errno"]?.jsonPrimitive?.content.orEmpty() }
+                .getOrDefault("")
+            throw IllegalStateException(if (errno == "31341") "该画质需要会员" else "获取视频流失败（$errno）")
+        }
+    }
+
     // ---------------- 上传（web 三步链：precreate → superfile2 → create，实测通过） ----------------
 
     /**

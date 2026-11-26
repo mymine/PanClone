@@ -111,6 +111,8 @@ fun FilesScreen(
     onUpload: () -> Unit,
     onLogout: () -> Unit,
     onFabVisibility: (Boolean) -> Unit = {},
+    /** 预览叠加时禁用本页返回拦截，让系统返回键一次退出预览且保留搜索状态 */
+    previewing: Boolean = false,
     vm: FilesViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsState()
@@ -241,7 +243,7 @@ fun FilesScreen(
     }
 
     // 返回（PanNative 逻辑）：键盘开着→系统收起；多选→取消；搜索→退出；子目录→上级
-    BackHandler(enabled = renameTarget != null || showSort || state.selectMode || state.path != "/" || state.searching) {
+    BackHandler(enabled = !previewing && (renameTarget != null || showSort || state.selectMode || state.path != "/" || state.searching)) {
         when {
             renameTarget != null -> renameTarget = null
             showSort -> showSort = false
@@ -790,7 +792,7 @@ private fun FileRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val thumb = thumbUrlOf(file)
-        if (isImageFile(file) && thumb != null) {
+        if (thumb != null && (isImageFile(file) || isVideoFile(file))) {
             AsyncImage(
                 model = thumb,
                 contentDescription = null,
@@ -875,7 +877,7 @@ private fun FileGridCell(
     ) {
         Box {
             val thumb = thumbUrlOf(file)
-            if (isImageFile(file) && thumb != null) {
+            if (thumb != null && (isImageFile(file) || isVideoFile(file))) {
                 AsyncImage(
                     model = thumb,
                     contentDescription = null,
@@ -1238,6 +1240,9 @@ fun String.hasExt(vararg exts: String): Boolean =
 
 internal fun isImageFile(file: PanFile): Boolean =
     !file.isDirectory && (file.category == 2 || file.name.hasExt("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif"))
+
+internal fun isVideoFile(file: PanFile): Boolean =
+    !file.isDirectory && (file.category == 3 || file.name.hasExt("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv"))
 
 internal fun thumbUrlOf(file: PanFile): String? =
     file.thumbs?.let { listOf(it.url3, it.url2, it.url1).firstOrNull { u -> u.isNotBlank() } }
