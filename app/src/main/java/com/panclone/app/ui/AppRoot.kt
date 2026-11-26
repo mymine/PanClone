@@ -45,6 +45,7 @@ import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
 import com.panclone.app.ui.ios.Ios26Action
 import com.panclone.app.ui.ios.Ios26ActionSheet
+import com.panclone.app.ui.screen.files.DirPickerDialog
 import com.panclone.app.ui.screen.files.FilesViewModel
 import com.panclone.app.ui.screen.files.thumbUrlOf
 import com.panclone.app.ui.screen.local.LocalFilePickerScreen

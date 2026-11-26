@@ -169,7 +169,7 @@ object IosIcons {
                 curveTo(14f, 14.12f, 15.34f, 13f, 17f, 13f)
                 curveTo(17.71f, 13f, 18.36f, 13.2f, 18.88f, 13.55f)
             }
-        }
+        }.build()
     }
 
     val Mine: ImageVector by lazy {

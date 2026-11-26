@@ -341,6 +341,12 @@ object AudioPlaybackManager {
         .setMediaMetadata(metadata(file))
         .build()
 
+    private fun realItem(file: PanFile): MediaItem = MediaItem.Builder()
+        .setMediaId(file.fsId.toString())
+        .setUri(urls.getValue(file.fsId))
+        .setMediaMetadata(metadata(file))
+        .build()
+
     private suspend fun ensureArtwork(file: PanFile, url: String): ByteArray? {
         _artwork.value[file.fsId]?.let { return it }
         val cache = artworkFile(file.fsId)
