@@ -1,6 +1,8 @@
 package com.panclone.app.ui.screen.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,24 +11,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,8 +69,10 @@ import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.repo.FileRepository
 import com.panclone.app.ui.screen.files.thumbUrlOf
 import com.panclone.app.util.formatDuration
+import com.panclone.app.util.formatSize
 
-/** Media3（开源 ExoPlayer）音频预览，当前目录内支持上一曲/下一曲。 */
+/** Media3 音频预览：支持上一曲、下一曲和可收起的目录播放列表。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioPlayerScreen(
     files: List<PanFile>,
@@ -88,6 +101,7 @@ fun AudioPlayerScreen(
     var progress by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var endedIndex by remember { mutableIntStateOf(-1) }
+    var showQueue by remember { mutableStateOf(false) }
 
     fun move(delta: Int) {
         index = (index + delta + files.size) % files.size
@@ -165,12 +179,29 @@ fun AudioPlayerScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                "${index + 1} / ${files.size}",
-                color = Color.White.copy(alpha = 0.65f),
-                fontSize = 13.sp,
-                modifier = Modifier.padding(end = 12.dp),
-            )
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .clickable { showQueue = true }
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.QueueMusic,
+                    contentDescription = "播放列表",
+                    tint = Color(0xFF70B7FF),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "${index + 1} / ${files.size}",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
         }
 
         Column(
@@ -288,5 +319,135 @@ fun AudioPlayerScreen(
                 .navigationBarsPadding()
                 .height(12.dp),
         )
+    }
+
+    if (showQueue) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showQueue = false },
+            sheetState = sheetState,
+            containerColor = Color(0xFF111C2B),
+            contentColor = Color.White,
+            tonalElevation = 0.dp,
+            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+            dragHandle = {
+                Box(
+                    Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .size(width = 42.dp, height = 5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.25f)),
+                )
+            },
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 10.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("播放列表", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "当前目录共 ${files.size} 首 · 点击即可切换",
+                        color = Color.White.copy(alpha = 0.58f),
+                        fontSize = 12.sp,
+                    )
+                }
+                IconButton(onClick = { showQueue = false }) {
+                    Icon(Icons.Default.Close, "收起", tint = Color.White)
+                }
+            }
+
+            LazyColumn(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 540.dp)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp),
+            ) {
+                itemsIndexed(files, key = { _, item -> item.fsId }) { queueIndex, item ->
+                    val selected = queueIndex == index
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                if (selected) Color(0xFF1685FF).copy(alpha = 0.17f)
+                                else Color.Transparent,
+                            )
+                            .clickable {
+                                index = queueIndex
+                                showQueue = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val thumb = thumbUrlOf(item)
+                        Box(
+                            Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.09f))
+                                .then(
+                                    if (selected) Modifier.border(2.dp, Color(0xFF1685FF), CircleShape)
+                                    else Modifier,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (thumb != null) {
+                                AsyncImage(
+                                    model = thumb,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Default.MusicNote,
+                                    contentDescription = null,
+                                    tint = if (selected) Color(0xFF70B7FF) else Color.White.copy(alpha = 0.65f),
+                                    modifier = Modifier.size(24.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                item.name,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                if (selected) "正在播放 · ${formatSize(item.size)}"
+                                else "第 ${queueIndex + 1} 首 · ${formatSize(item.size)}",
+                                color = if (selected) Color(0xFF70B7FF) else Color.White.copy(alpha = 0.48f),
+                                fontSize = 12.sp,
+                            )
+                        }
+                        if (selected) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0xFF1685FF))
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                            ) {
+                                Text("播放中", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                        } else {
+                            Icon(
+                                Icons.Default.PlayArrow,
+                                contentDescription = "播放",
+                                tint = Color.White.copy(alpha = 0.55f),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
+        }
     }
 }

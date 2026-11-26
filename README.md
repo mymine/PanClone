@@ -1,0 +1,123 @@
+# PanClone
+
+一个面向 Android 12 及以上设备的第三方网盘客户端实验项目，使用 Kotlin 与 Jetpack Compose 编写。项目重点验证文件浏览、上传下载、分享、图片/音视频预览，以及基于实时背景采样的悬浮玻璃界面。
+
+> **非官方项目。** 本项目与百度、百度网盘及其关联公司没有隶属、合作、授权、审核或背书关系。
+
+## 当前能力
+
+- 网盘 Cookie 登录与加密保存
+- 文件夹平铺浏览、搜索、排序和多选操作
+- 新建、重命名、复制、移动、删除、分享与目录定位
+- 上传与下载任务管理
+- 图片左右翻页、缩放、长按下载
+- Media3 音频预览、上一曲/下一曲、可收起播放列表
+- Media3 视频在线播放、进度记忆与倍速播放
+- 浅色、深色和跟随系统主题
+- 文件页悬浮顶栏、底栏及操作条的实时背景模糊
+
+## 技术与组件
+
+| 用途 | 实现 |
+|---|---|
+| 语言与 UI | Kotlin 2.4.20、Jetpack Compose、Material 3 |
+| Android 构建 | AGP 9.5.2、Gradle 9.9.2、JDK 21、compileSdk 37.2 |
+| 状态管理 | AndroidX Lifecycle ViewModel、StateFlow、Compose state |
+| 实时模糊 | `io.github.kyant0:backdrop:2.0.1` |
+| 玻璃形状 | `io.github.kyant0:shapes:1.2.1` |
+| 图片加载 | Coil Compose 3.6.3、Coil OkHttp |
+| 音视频播放 | AndroidX Media3 ExoPlayer 1.11.1 |
+| 网络 | OkHttp 5.5.1、Kotlinx Serialization |
+| 登录信息存储 | AndroidX Security Crypto、EncryptedSharedPreferences |
+| 异步任务 | Kotlin Coroutines 1.10.2 |
+
+第三方组件继续适用其各自的许可证和版权声明；本仓库的 MIT 许可证不会覆盖第三方代码、商标、图片、图标、二进制库或服务端接口。
+
+## 关键实现
+
+### 文件页与实时模糊
+
+文件列表使用 `LazyVerticalGrid` 平铺。页面内容通过一个 `LayerBackdrop` 统一采样，顶栏、悬浮按钮、多选操作条和悬浮底栏只消费该背景层，避免嵌套采样、自引用以及列表滚动时模糊失效。
+
+主要代码：
+
+- `ui/screen/files/FilesScreen.kt`
+- `ui/screen/files/FilesViewModel.kt`
+- `ui/components/TopFadeBlur.kt`
+- `ui/components/FloatingActionFab.kt`
+- `ui/components/LiquidGlassTabBar.kt`
+
+### 搜索结果定位
+
+搜索结果中的单个文件进入多选后可选择“所在位置”。客户端根据文件完整路径加载父目录；目录项目超过一页时会继续分页，直到找到目标文件或到达目录末尾。加载完成后自动滚动到目标并使用红色高亮。
+
+### 图片预览
+
+图片使用 Compose `HorizontalPager`。每张图片按 `fs_id` 独立保存加载状态，并预加载相邻页面；原图加载期间继续显示缩略图，避免切换时闪黑或串图。预览控制项默认隐藏，单击显示，切换图片后自动收起。长按图片会显示复用实时模糊组件实现的下载操作条。
+
+主要代码：
+
+- `ui/screen/preview/PreviewScreen.kt`
+- `ui/screen/preview/PreviewViewModel.kt`
+
+### 音频与视频
+
+音频和视频均使用开源的 AndroidX Media3 ExoPlayer。音频播放列表从当前目录中的音频文件生成，右上角计数按钮可展开播放列表、直接选曲或下滑收起。视频播放器支持进度记忆、播放暂停、倍速和横屏。
+
+主要代码：
+
+- `ui/screen/player/AudioPlayerScreen.kt`
+- `ui/screen/player/PlayerScreen.kt`
+- `ui/screen/player/PlayerViewModel.kt`
+
+### 网络与登录态
+
+客户端通过 OkHttp 请求网盘接口。登录 Cookie 使用 `EncryptedSharedPreferences` 保存。任何 Cookie 都等同于账号访问凭据，请只在可信、自行审核的构建中使用，不要上传日志、截图或配置文件中的登录信息。
+
+## 构建
+
+### GitHub Actions
+
+推送到 `main` 后，`.github/workflows/build.yml` 会：
+
+1. 配置 JDK 21 与 Gradle 9.9.2；
+2. 安装 Android SDK 37.2；
+3. 执行 `:app:assembleRelease`；
+4. 上传 APK Artifact；
+5. 为 `main` 推送创建 GitHub Release。
+
+### 本地 Debug
+
+准备 JDK 21、Gradle 9.9.2 和 Android SDK 37.2 后执行：
+
+```bash
+gradle :app:assembleDebug
+```
+
+Release 构建需要自行提供合法的签名文件与 `keystore.properties`。不要把私人签名密码、Cookie 或访问令牌提交到公开仓库。
+
+## 安全、合规与免责声明
+
+- 本项目仅用于学习、研究和个人技术验证，不提供任何网盘服务。
+- 使用者必须遵守所在地法律法规、百度网盘服务协议及接口使用规则，不得用于绕过权限、滥用接口、侵犯版权或访问无权使用的数据。
+- 项目不保证接口长期可用、数据完整、上传下载可靠、账号安全或与官方客户端行为完全一致。
+- 使用、编译、安装或分发本项目所造成的账号限制、数据丢失、设备故障、隐私泄露或其他损失，由使用者自行承担。
+- “百度”“百度网盘”及相关名称、商标和官方视觉资源归其权利人所有。仓库中可能存在用于兼容性研究的第三方图标、图片或二进制资源，这些内容不属于 MIT 授权范围；如有权利问题请提交 Issue，维护者将核实并处理。
+- 不应将本项目描述为百度官方客户端、授权客户端或安全审计通过的产品。
+
+## AI 生成声明
+
+本项目的大部分源代码、UI 迭代、调试修改和文档由项目维护者通过 AI 编程助手生成或辅助生成。AI 生成内容可能存在逻辑错误、安全问题、无效实现或许可证识别遗漏，且没有经过百度官方审核。使用或贡献代码前请进行人工审查、真机测试和安全检查。
+
+## 开源协议
+
+项目维护者原创部分采用 [MIT License](LICENSE) 发布。
+
+以下内容不包含在 MIT 授权中：
+
+- 第三方依赖及其源码；
+- 百度及其他权利人的名称、商标、图标、图片与视觉资源；
+- 未由项目维护者原创的二进制库；
+- 远端服务、接口、数据和内容。
+
+分发修改版时，请保留本 README、MIT License、AI 生成声明与免责声明，并根据实际使用的第三方组件补充对应许可证。

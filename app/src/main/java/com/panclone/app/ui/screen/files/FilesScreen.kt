@@ -126,10 +126,17 @@ fun FilesScreen(
         if (file.isDirectory) vm.enter(file) else onOpenFile(file, state.items)
     }
 
-    LaunchedEffect(state.path, state.loading) {
+    LaunchedEffect(state.path, state.loading, state.highlightedFsId) {
         if (!state.loading && !state.searching && state.items.isNotEmpty()) {
-            val saved = vm.scrollPosition(state.path)
-            gridState.scrollToItem(saved.index.coerceAtMost(state.items.lastIndex), saved.offset)
+            val targetIndex = state.highlightedFsId?.let { id ->
+                state.items.indexOfFirst { it.fsId == id }.takeIf { it >= 0 }
+            }
+            if (targetIndex != null) {
+                gridState.scrollToItem(targetIndex + 1)
+            } else {
+                val saved = vm.scrollPosition(state.path)
+                gridState.scrollToItem(saved.index.coerceAtMost(state.items.size), saved.offset)
+            }
         }
     }
 
@@ -199,6 +206,7 @@ fun FilesScreen(
                         FileGridCell(
                             file = f,
                             selected = f.fsId in state.selected,
+                            highlighted = f.fsId == state.highlightedFsId,
                             onClick = {
                                 if (state.selectMode) vm.toggleSelect(f)
                                 else openItem(f)
@@ -348,6 +356,14 @@ fun FilesScreen(
                     onCopy = { vm.openDirPicker(true, state.selectedFiles) },
                     onMove = { vm.openDirPicker(false, state.selectedFiles) },
                     onDetail = { state.selectedFiles.singleOrNull()?.let { vm.openDetail(it) } },
+                    onLocate = if (state.searching && state.selectedFiles.size == 1) {
+                        {
+                            val file = state.selectedFiles.first()
+                            keyword = ""
+                            focusManager.clearFocus()
+                            vm.locate(file)
+                        }
+                    } else null,
                     backdrop = backdrop,
                 )
             }
@@ -443,6 +459,7 @@ fun FilesScreen(
 private fun FileGridCell(
     file: PanFile,
     selected: Boolean,
+    highlighted: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -451,7 +468,17 @@ private fun FileGridCell(
         Modifier
             .padding(6.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
+            .background(
+                when {
+                    highlighted -> colors.danger.copy(alpha = 0.18f)
+                    selected -> colors.accent.copy(alpha = 0.14f)
+                    else -> Color.Transparent
+                },
+            )
+            .then(
+                if (highlighted) Modifier.border(2.dp, colors.danger, RoundedCornerShape(14.dp))
+                else Modifier,
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -478,7 +505,8 @@ private fun FileGridCell(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            file.name, fontSize = 11.sp, color = colors.textPrimary,
+            file.name, fontSize = 11.sp,
+            color = if (highlighted) colors.danger else colors.textPrimary,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
             style = androidx.compose.ui.text.TextStyle(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
         )
@@ -600,6 +628,7 @@ private fun SelectToolbar(
     onCopy: () -> Unit,
     onMove: () -> Unit,
     onDetail: () -> Unit,
+    onLocate: (() -> Unit)?,
     backdrop: Backdrop,
 ) {
     val single = count == 1
@@ -610,6 +639,9 @@ private fun SelectToolbar(
         if (single) add(SelectAction("重命名", com.panclone.app.R.drawable.act_rename, onClick = onRename))
         add(SelectAction("移动", com.panclone.app.R.drawable.act_move, onClick = onMove))
         add(SelectAction("复制", com.panclone.app.R.drawable.act_copy, onClick = onCopy))
+        if (onLocate != null) {
+            add(SelectAction("所在位置", com.panclone.app.R.drawable.act_open, onClick = onLocate))
+        }
         if (single) add(SelectAction("文件详情", com.panclone.app.R.drawable.act_detail, onClick = onDetail))
     }
 
@@ -757,7 +789,7 @@ internal fun isImageFile(file: PanFile): Boolean =
 internal fun thumbUrlOf(file: PanFile): String? =
     file.thumbs?.let { listOf(it.url3, it.url2, it.url1).firstOrNull { u -> u.isNotBlank() } }
 
-private fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {
+internal fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {
     // 下载目录在共享存储（/storage/emulated/0/BaiduNetdisk），需要「所有文件访问」权限
     if (!android.os.Environment.isExternalStorageManager()) {
         runCatching {

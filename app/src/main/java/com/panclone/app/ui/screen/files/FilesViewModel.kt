@@ -42,6 +42,7 @@ data class FilesUiState(
     val authFailed: Boolean = false,
     val showCreate: Boolean = false,
     val message: String = "",
+    val highlightedFsId: Long? = null,
 ) {
     val selectedFiles: List<PanFile> get() = items.filter { it.fsId in selected }
     val allSelected: Boolean get() = items.isNotEmpty() && selected.size == items.size
@@ -84,7 +85,7 @@ class FilesViewModel : ViewModel() {
 
     // ---------------- 加载 ----------------
 
-    fun load(path: String, refresh: Boolean = false) {
+    fun load(path: String, refresh: Boolean = false, highlightFsId: Long? = null) {
         val s = _state.value
         _state.value = s.copy(
             path = path,
@@ -93,12 +94,21 @@ class FilesViewModel : ViewModel() {
             refreshing = refresh,
             error = "",
             empty = false,
+            searching = false,
+            keyword = "",
             selectMode = false,
             selected = emptySet(),
+            highlightedFsId = highlightFsId,
         )
         viewModelScope.launch {
             val cur = _state.value
-            val r = repo.list(path, order = mapOrder(cur.sortBy), desc = !cur.sortAsc)
+            val order = mapOrder(cur.sortBy)
+            val desc = !cur.sortAsc
+            val r = if (highlightFsId == null) {
+                repo.list(path, order = order, desc = desc)
+            } else {
+                listUntilTarget(path, highlightFsId, order, desc)
+            }
             when (r) {
                 is FileRepository.Result.Ok -> {
                     val sorted = sortItems(r.data, cur.sortBy, cur.sortAsc)
@@ -132,6 +142,11 @@ class FilesViewModel : ViewModel() {
 
     fun jumpTo(path: String) = load(path)
 
+    fun locate(file: PanFile) {
+        val parent = file.path.substringBeforeLast('/').ifEmpty { "/" }
+        load(parent, highlightFsId = file.fsId)
+    }
+
     // ---------------- 排序 ----------------
 
     fun setSort(field: SortField) {
@@ -156,7 +171,13 @@ class FilesViewModel : ViewModel() {
     }
 
     fun search(key: String) {
-        _state.value = _state.value.copy(keyword = key, searching = true, loading = true, error = "")
+        _state.value = _state.value.copy(
+            keyword = key,
+            searching = true,
+            loading = true,
+            error = "",
+            highlightedFsId = null,
+        )
         if (key.isBlank()) { load(_state.value.path); return }
         viewModelScope.launch {
             when (val r = repo.search(key, _state.value.path)) {
@@ -350,6 +371,28 @@ class FilesViewModel : ViewModel() {
             }
         }
         return out
+    }
+
+    private suspend fun listUntilTarget(
+        path: String,
+        targetFsId: Long,
+        order: String,
+        desc: Boolean,
+    ): FileRepository.Result<List<PanFile>> {
+        val files = mutableListOf<PanFile>()
+        var page = 1
+        while (true) {
+            when (val result = repo.list(path, page = page, num = 200, order = order, desc = desc)) {
+                is FileRepository.Result.Err -> return result
+                is FileRepository.Result.Ok -> {
+                    files += result.data
+                    if (result.data.any { it.fsId == targetFsId } || result.data.size < 200) {
+                        return FileRepository.Result.Ok(files)
+                    }
+                    page++
+                }
+            }
+        }
     }
 
     private fun mapOrder(f: SortField): String = when (f) {
