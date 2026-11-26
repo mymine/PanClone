@@ -2,6 +2,7 @@ package com.panclone.app.ui.screen.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -209,7 +210,7 @@ fun AudioPlayerScreen(
                 size = 250.dp,
                 modifier = Modifier.pointerInput(Unit) {
                     // 只在封面上下拉：拖动距离跟手驱动整页位移与缩放，过半才收起。
-                    androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                    detectVerticalDragGestures(
                         onVerticalDrag = { change, drag ->
                             if (drag > 0 || dragOffset > 0f) {
                                 change.consume()
