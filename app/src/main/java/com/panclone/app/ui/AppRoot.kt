@@ -268,11 +268,14 @@ fun AppRoot(
                             transition = audioTransition,
                             miniPlayerHeight = 64.dp,
                             bottomInset = navBarInset + 82.dp,
-                            onExpand = {
+                            onDismiss = {
+                                AudioPlaybackManager.dismissAndStop()
+                            },
+                            onExpandRequest = {
                                 previewItems = playback.queue
                                 previewIndex = playback.index.coerceIn(playback.queue.indices)
+                                audioTransition.animateTo(true)
                             },
-                            onCollapse = {},
                             miniContent = {
                                 AudioMiniPlayer(
                                     title = currentFile?.name ?: playback.title,
@@ -282,16 +285,16 @@ fun AppRoot(
                                     } else 0f,
                                     isPlaying = playback.isPlaying,
                                     backdrop = pageBackdrop,
-                                    onOpen = { audioTransition.animateTo(true) },
+                                    onOpen = {},
                                     onDismissed = {},
-                                    onExpand = { audioTransition.animateTo(true) },
-                                    modifier = Modifier.fillMaxWidth(0.92f),
+                                    onExpand = {},
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             },
                             playerContent = {
                                 AudioPlayerScreen(
-                                    files = previewItems,
-                                    initialIndex = previewIndex,
+                                    files = playback.queue,
+                                    initialIndex = playback.index.coerceIn(playback.queue.indices),
                                     onBack = { audioTransition.animateTo(false) },
                                 )
                             },

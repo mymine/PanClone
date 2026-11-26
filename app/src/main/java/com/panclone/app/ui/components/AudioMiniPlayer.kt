@@ -5,8 +5,6 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,18 +26,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,7 +52,6 @@ import com.panclone.app.ui.screen.player.NowPlayingAlbumArtShape
 import com.panclone.app.ui.theme.LocalAppColors
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
  * 底栏上方的迷你播放器。
@@ -84,14 +77,12 @@ fun AudioMiniPlayer(
     val container = if (light) Color(0xFFFAFAFA).copy(alpha = 0.55f)
     else Color(0xFF121212).copy(alpha = 0.55f)
     val scope = rememberCoroutineScope()
-    var offsetX by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier
             .height(64.dp)
             .graphicsLayer {
-                translationX = offsetX
-                alpha = (1f - abs(offsetX) / 420f).coerceIn(0.2f, 1f)
+                alpha = 1f
             }
             .drawBackdrop(
                 backdrop = backdrop,
@@ -103,23 +94,7 @@ fun AudioMiniPlayer(
                 },
                 onDrawSurface = { drawRect(container) },
             )
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDrag = { change, drag ->
-                        change.consume()
-                        offsetX += drag.x
-                    },
-                    onDragEnd = {
-                        if (abs(offsetX) > 150f) {
-                            AudioPlaybackManager.dismissAndStop()
-                            onDismissed()
-                        }
-                        scope.launch { offsetX = 0f }
-                    },
-                    onDragCancel = { scope.launch { offsetX = 0f } },
-                )
-            }
-            .clickable(onClick = onExpand),
+            ,
     ) {
         Row(
             Modifier

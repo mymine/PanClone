@@ -234,20 +234,14 @@ object AudioPlaybackManager {
      * 到达队列末尾时，队列已由播放中的补链逻辑续上。
      */
     private fun step(delta: Int) {
-        val player = controller ?: return
-        if (player.mediaItemCount == 0) return
-        val count = player.mediaItemCount
-        val from = player.currentMediaItemIndex.coerceIn(0, count - 1)
-        val target = ((from + delta) % count + count) % count
-        val currentId = player.getMediaItemAt(target).mediaId.toLongOrNull() ?: return
-        if (urls.containsKey(currentId)) {
-            player.seekToDefaultPosition(target)
-            player.play()
-            return
-        }
-        // 队列里出现了尚未取链的曲目（理论上不会），退回按目录顺序取链播放。
-        val fileIndex = queueFiles.indexOfFirst { it.fsId == currentId }
-        if (fileIndex >= 0) startAt(fileIndex)
+        if (queueFiles.isEmpty()) return
+        // 必须用完整目录队列切歌；播放器内部只保留已取链的少量条目，
+        // 直接在 mediaItemCount 内取模会让上一曲/下一曲只在已入队的几首里循环。
+        val currentId = controller?.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        val from = queueFiles.indexOfFirst { it.fsId == currentId }
+        if (from < 0) return
+        val target = ((from + delta) % queueFiles.size + queueFiles.size) % queueFiles.size
+        startAt(target)
     }
 
     /** 真正跳到第 index 首：已在播放器队列里就 seek，否则取链后插入并播放。 */
