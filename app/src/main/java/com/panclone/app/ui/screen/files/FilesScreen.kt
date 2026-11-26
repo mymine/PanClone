@@ -606,7 +606,6 @@ private fun SortPopup(
                 .padding(top = 56.dp, end = 12.dp)
                 .width(178.dp)
                 .clip(cardShape)
-                .clip(RoundedCornerShape(12.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -693,7 +692,8 @@ private fun SortFieldRow(label: String, selected: Boolean, onClick: () -> Unit) 
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
-             .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -726,8 +726,8 @@ private fun SortSegment(
             .then(
                 if (selected) Modifier
                 else Modifier.border(1.dp, colors.separator.copy(alpha = 0.45f), shape),
-             .clip(RoundedCornerShape(12.dp))
             )
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -786,9 +786,9 @@ private fun FileRow(
                 },
             )
             .then(
-             .clip(RoundedCornerShape(12.dp))
                 if (highlighted) Modifier.border(2.dp, colors.danger, shape) else Modifier,
             )
+            .clip(RoundedCornerShape(12.dp))
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -870,10 +870,10 @@ private fun FileGridCell(
                 },
             )
             .then(
-             .clip(RoundedCornerShape(12.dp))
                 if (highlighted) Modifier.border(2.dp, colors.danger, RoundedCornerShape(14.dp))
                 else Modifier,
             )
+            .clip(RoundedCornerShape(12.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -949,7 +949,6 @@ private fun ToolItem(label: String, onClick: () -> Unit) {
     Text(
         label,
         fontSize = 14.sp,
-             .clip(RoundedCornerShape(12.dp))
         color = colors.accent,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
@@ -1098,7 +1097,7 @@ private fun SelectToolbar(
                     Text(
                         "取消",
                         color = colors.textSecondary,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onRenameCancel).padding(10.dp),
+                        modifier = Modifier.clickable(onClick = onRenameCancel).padding(10.dp),
                     )
                     Text(
                         "确定",
@@ -1123,12 +1122,10 @@ private fun SelectToolbar(
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.BarAction(action: SelectAction) {
-             .clip(RoundedCornerShape(12.dp))
     val colors = LocalAppColors.current
     Column(
         Modifier
             .weight(1f)
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = action.onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1193,7 +1190,7 @@ private fun EmptyView(
             "刷新",
             color = colors.accent,
             fontSize = 14.sp,
-            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onRefresh).padding(horizontal = 24.dp, vertical = 8.dp),
+            modifier = Modifier.clickable(onClick = onRefresh).padding(horizontal = 24.dp, vertical = 8.dp),
         )
     }
 }
@@ -1208,7 +1205,7 @@ private fun ErrorView(msg: String, onRetry: () -> Unit) {
     ) {
         Text(msg, color = colors.danger, fontSize = 15.sp)
         Spacer(Modifier.height(12.dp))
-        Text("重试", color = colors.accent, modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onRetry))
+        Text("重试", color = colors.accent, modifier = Modifier.clickable(onClick = onRetry))
     }
 }
 

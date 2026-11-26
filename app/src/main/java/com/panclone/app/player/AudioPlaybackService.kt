@@ -3,6 +3,8 @@ package com.panclone.app.player
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.media.AudioFocusRequest
+import android.media.AudioAttributes
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
@@ -75,10 +77,10 @@ class AudioPlaybackService : MediaSessionService() {
         }
         setMediaNotificationProvider(provider)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val focusRequest = AudioManager.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(AudioManager.AudioAttributes.Builder()
-                .setUsage(AudioManager.AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioManager.AudioAttributes.CONTENT_TYPE_MUSIC)
+        val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build())
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener(focusListener)
