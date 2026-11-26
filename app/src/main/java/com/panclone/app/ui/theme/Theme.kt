@@ -55,7 +55,7 @@ val LocalAppColors = staticCompositionLocalOf {
         danger = Color(0xFFFF3B30),
         success = Color(0xFF34C759),
         warning = Color(0xFFFF9500),
-        press = Color(0x14000000),
+        press = Color(0x22000000),
         isDark = false,
     )
 }
@@ -74,7 +74,7 @@ private val LightColors = AppColors(
     danger = Color(0xFFFF3B30),
     success = Color(0xFF34C759),
     warning = Color(0xFFFF9500),
-    press = Color(0x14000000),
+    press = Color(0x22000000),
     isDark = false,
 )
 
@@ -92,7 +92,7 @@ private val DarkColors = AppColors(
     danger = Color(0xFFFF453A),
     success = Color(0xFF30D158),
     warning = Color(0xFFFF9F0A),
-    press = Color(0x1FFFFFFF),
+    press = Color(0x2EFFFFFF),
     isDark = true,
 )
 

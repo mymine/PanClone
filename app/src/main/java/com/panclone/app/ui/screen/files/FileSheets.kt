@@ -183,7 +183,7 @@ fun FileActionSheet(
                                 Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (actPressed) colors.press else Color.Transparent)
+                                    .background(if (actPressed) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
                                     .clickable(
                                         interactionSource = actInteraction,
                                         indication = null,
@@ -221,7 +221,7 @@ fun FileActionSheet(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (cancelPressed) colors.press else colors.cardSecondary)
+                        .background(if (cancelPressed) colors.accent.copy(alpha = 0.14f) else colors.cardSecondary)
                         .clickable(
                             interactionSource = cancelInteraction,
                             indication = null,

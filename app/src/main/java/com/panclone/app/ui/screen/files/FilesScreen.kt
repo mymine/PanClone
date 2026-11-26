@@ -690,11 +690,13 @@ private fun SortFieldRow(label: String, selected: Boolean, onClick: () -> Unit) 
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (selected) colors.accent.copy(alpha = 0.16f) else Color.Transparent)
-            .clip(RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -728,7 +730,11 @@ private fun SortSegment(
                 else Modifier.border(1.dp, colors.separator.copy(alpha = 0.45f), shape),
             )
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -758,16 +764,8 @@ private fun FileRow(
     val colors = LocalAppColors.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val shape = if (selected) {
-        RoundedCornerShape(Radius.card)
-    } else {
-        RoundedCornerShape(
-            topStart = if (isFirst) Radius.card else 0.dp,
-            topEnd = if (isFirst) Radius.card else 0.dp,
-            bottomStart = if (isLast) Radius.card else 0.dp,
-            bottomEnd = if (isLast) Radius.card else 0.dp,
-        )
-    }
+    // 全行统一圆角：按压/长按高亮必须是圆角半透明，不能露直角
+    val shape = RoundedCornerShape(Radius.card)
 
     Row(
         Modifier
@@ -782,13 +780,13 @@ private fun FileRow(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
+            .background(colors.cardBackground)
             .background(
                 when {
                     highlighted -> colors.danger.copy(alpha = 0.18f)
                     selected -> colors.accent.copy(alpha = 0.12f)
-                    pressed -> colors.press
-                    // 列表行必须有不透明底：否则行间露出页面背景，顶栏/FAB 采样时几乎没有内容可模糊。
-                    else -> colors.cardBackground
+                    pressed -> colors.accent.copy(alpha = 0.16f)
+                    else -> Color.Transparent
                 },
             )
             .then(
@@ -833,7 +831,14 @@ private fun FileRow(
             CheckCircle(selected)
         } else {
             Box(
-                Modifier.size(30.dp).clickable(onClick = onMore),
+                Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onMore,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -857,12 +862,14 @@ private fun FileGridCell(
     onLongClick: () -> Unit,
 ) {
     val colors = LocalAppColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Column(
         Modifier
             .padding(6.dp)
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -871,6 +878,7 @@ private fun FileGridCell(
                 when {
                     highlighted -> colors.danger.copy(alpha = 0.18f)
                     selected -> colors.accent.copy(alpha = 0.14f)
+                    pressed -> colors.accent.copy(alpha = 0.16f)
                     else -> Color.Transparent
                 },
             )
@@ -984,6 +992,7 @@ private fun SelectionTopBar(
             fontSize = 15.sp,
             modifier = Modifier
                 .width(88.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onCancel)
                 .padding(horizontal = 8.dp, vertical = 12.dp),
         )
@@ -1002,6 +1011,7 @@ private fun SelectionTopBar(
             textAlign = TextAlign.End,
             modifier = Modifier
                 .width(88.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onSelectAll)
                 .padding(horizontal = 8.dp, vertical = 12.dp),
         )
@@ -1100,6 +1110,7 @@ private fun SelectToolbar(
                     Text(
                         "取消",
                         color = colors.textSecondary,
+                        .clip(RoundedCornerShape(12.dp))
                         modifier = Modifier.clickable(onClick = onRenameCancel).padding(10.dp),
                     )
                     Text(
@@ -1132,7 +1143,7 @@ private fun androidx.compose.foundation.layout.RowScope.BarAction(action: Select
         Modifier
             .weight(1f)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (pressed) colors.press else Color.Transparent)
+            .background(if (pressed) colors.accent.copy(alpha = 0.14f) else Color.Transparent)
             .clickable(interactionSource = interaction, indication = null, onClick = action.onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1197,6 +1208,7 @@ private fun EmptyView(
             "刷新",
             color = colors.accent,
             fontSize = 14.sp,
+            .clip(RoundedCornerShape(12.dp))
             modifier = Modifier.clickable(onClick = onRefresh).padding(horizontal = 24.dp, vertical = 8.dp),
         )
     }
@@ -1212,6 +1224,7 @@ private fun ErrorView(msg: String, onRetry: () -> Unit) {
     ) {
         Text(msg, color = colors.danger, fontSize = 15.sp)
         Spacer(Modifier.height(12.dp))
+        .clip(RoundedCornerShape(12.dp))
         Text("重试", color = colors.accent, modifier = Modifier.clickable(onClick = onRetry))
     }
 }

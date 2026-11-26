@@ -115,6 +115,7 @@ fun LocalFilePickerScreen(
                 Text(
                     "取消",
                     color = colors.accent,
+                    .clip(RoundedCornerShape(12.dp))
                     modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onCancel).padding(10.dp),
                 )
             }
