@@ -138,9 +138,39 @@ object IosIcons {
     }
 
     /** 我的：头像轮廓（头 + 肩） */
-    /** 音乐标签页：直接用 Material 内置白键图标，不额外引入图标资源。 */
-    val Music: ImageVector
-        get() = androidx.compose.material.icons.Icons.Default.MusicNote
+    /** 音乐标签页：自绘音符，风格与底栏其它线性图标一致。 */
+    val Music: ImageVector by lazy {
+        Builder(
+            name = "Music",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = Round,
+                strokeLineJoin = RoundJoin,
+            ) {
+                moveTo(9f, 17.5f)
+                curveTo(9f, 18.88f, 7.66f, 20f, 6f, 20f)
+                curveTo(4.34f, 20f, 3f, 18.88f, 3f, 17.5f)
+                curveTo(3f, 16.12f, 4.34f, 15f, 6f, 15f)
+                curveTo(6.71f, 15f, 7.36f, 15.2f, 7.88f, 15.55f)
+                moveTo(9f, 17.5f)
+                lineTo(9f, 5f)
+                lineTo(20f, 3f)
+                lineTo(20f, 15.5f)
+                moveTo(20f, 15.5f)
+                curveTo(20f, 16.88f, 18.66f, 18f, 17f, 18f)
+                curveTo(15.34f, 18f, 14f, 16.88f, 14f, 15.5f)
+                curveTo(14f, 14.12f, 15.34f, 13f, 17f, 13f)
+                curveTo(17.71f, 13f, 18.36f, 13.2f, 18.88f, 13.55f)
+            }
+        }
+    }
 
     val Mine: ImageVector by lazy {
         Builder(

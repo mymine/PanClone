@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,18 +34,17 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.panclone.app.App
 import com.panclone.app.player.AudioPlaybackManager
-import com.panclone.app.data.ShareLinkRequest
 import com.panclone.app.data.UploadCoordinator
 import com.panclone.app.data.model.PanFile
 import com.panclone.app.data.model.ThemeMode
 import com.panclone.app.ui.components.AudioMiniPlayer
 import com.panclone.app.ui.components.FloatingActionFab
+import com.panclone.app.ui.components.IosIcons
 import com.panclone.app.ui.components.LiquidGlassTabBar
 import com.panclone.app.ui.components.NavItem
 import com.panclone.app.ui.screen.files.FilesScreen
 import com.panclone.app.ui.ios.Ios26Action
 import com.panclone.app.ui.ios.Ios26ActionSheet
-import com.panclone.app.ui.screen.files.DirPickerDialog
 import com.panclone.app.ui.screen.files.FilesViewModel
 import com.panclone.app.ui.screen.files.thumbUrlOf
 import com.panclone.app.ui.screen.local.LocalFilePickerScreen
@@ -57,7 +55,6 @@ import com.panclone.app.ui.screen.player.AudioPlayerScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
 import com.panclone.app.ui.screen.preview.PreviewScreen
 import com.panclone.app.ui.screen.settings.SettingsScreen
-import com.panclone.app.ui.screen.sharelink.ShareLinkDialog
 import com.panclone.app.ui.screen.transfer.TransferScreen
 import com.panclone.app.ui.theme.LocalAppColors
 import com.panclone.app.ui.theme.LocalPageBackdrop
@@ -86,7 +83,7 @@ private fun buildNavItems(avatarUrl: String?) = listOf(
     ),
     NavItem(
         "音乐",
-        icon = com.panclone.app.ui.components.IosIcons.Music,
+        icon = IosIcons.Music,
     ),
     NavItem(
         "我的",
@@ -107,7 +104,6 @@ fun AppRoot(
     var current by remember { mutableStateOf<PanFile?>(null) }
     var previewItems by remember { mutableStateOf<List<PanFile>>(emptyList()) }
     var previewIndex by remember { mutableIntStateOf(0) }
-    var activeShareLink by remember { mutableStateOf<ShareLinkRequest?>(null) }
     var localPickerMode by remember { mutableStateOf(LocalPickerMode.FILES) }
     var uploadChoiceVisible by remember { mutableStateOf(false) }
     var uploadRemoteDir by remember { mutableStateOf("/") }
@@ -116,41 +112,6 @@ fun AppRoot(
     val avatarUrl by session.avatarUrlFlow.collectAsState()
     val playback by AudioPlaybackManager.state.collectAsState()
     val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
-    val pendingShareLink by App.instance.deepLinks.pending.collectAsState()
-    val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
-
-    LaunchedEffect(pendingShareLink, loggedIn) {
-        if (loggedIn && pendingShareLink != null) {
-            activeShareLink = pendingShareLink
-            App.instance.deepLinks.consume()
-        }
-    }
-
-    // 复制分享文本后回到 App：剪贴板里若有百度分享链接，直接弹窗。
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, loggedIn) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && loggedIn) {
-                val clipboard = ctx.getSystemService(android.content.ClipboardManager::class.java)
-                val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }
-                    ?.getItemAt(0)?.coerceToText(ctx)?.toString()
-                val parsed = App.instance.deepLinks.let { manager ->
-                    com.panclone.app.data.DeepLinkManager.parse(text)
-                }
-                if (parsed != null) {
-                    // 同一条链接只自动弹一次，避免每次回到前台都重复打扰。
-                    val last = ctx.getSharedPreferences("deep_link", 0).getString("last_clip", "")
-                    if (parsed.raw != last) {
-                        ctx.getSharedPreferences("deep_link", 0).edit().putString("last_clip", parsed.raw).apply()
-                        activeShareLink = parsed
-                    }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
     BackHandler(
         enabled = screen == Screen.PREVIEW || screen == Screen.AUDIO,
     ) {
@@ -333,13 +294,6 @@ fun AppRoot(
         }
     }
 
-
-    activeShareLink?.let { request ->
-        ShareLinkDialog(
-            request = request,
-            onDismiss = { activeShareLink = null },
-        )
-    }
 
     if (uploadChoiceVisible) {
         Ios26ActionSheet(

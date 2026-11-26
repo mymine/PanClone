@@ -85,12 +85,7 @@ object AudioPlaybackManager {
                 mediaController.addListener(object : Player.Listener {
                     override fun onEvents(player: Player, events: Player.Events) {
                         publish()
-                        // 每次切换曲目后把后面几首补进队列，保证“下一首”一直可用。
-                        if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
-                            events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
-                        ) {
-                            prefetchAhead()
-                        }
+                        if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) extendQueue()
                     }
 
                     override fun onMediaMetadataChanged(metadata: MediaMetadata) {
@@ -140,14 +135,12 @@ object AudioPlaybackManager {
                 return@launch
             }
 
-            // 起播当前曲。
+            // 起播当前曲，并立刻把后面 2 首取链后入队：通知栏/迷你条必须有“下一首”。
             player.setMediaItem(mediaItem(current))
             player.prepare()
             player.play()
             publish()
             ensureArtwork(current, currentUrl)
-
-            // 后面 2 首先补齐：队列长度 >= 2，通知栏与迷你条的“下一首”才存在。
             for (file in nextFiles(start, 2)) {
                 if (thisRun != generation) return@launch
                 if (resolveUrl(file).isNotBlank()) {
@@ -156,16 +149,6 @@ object AudioPlaybackManager {
                 }
             }
 
-            // 其余曲目在播放中逐首补，避免一次性几十个请求。
-            for (file in files.drop(start + 1)) {
-                if (thisRun != generation) return@launch
-                if (resolveUrl(file).isNotBlank()) {
-                    ensureArtwork(file, urls.getValue(file.fsId))
-                    withContext(Dispatchers.Main) {
-                        if (thisRun == generation) appendIfMissing(file)
-                    }
-                }
-            }
             if (thisRun == generation) {
                 _state.value = _state.value.copy(loadingQueue = false)
                 publish()
@@ -215,13 +198,6 @@ object AudioPlaybackManager {
         }
     }
 
-    private fun indexOfMediaItem(player: Player, mediaId: String): Int {
-        for (i in 0 until player.mediaItemCount) {
-            if (player.getMediaItemAt(i).mediaId == mediaId) return i
-        }
-        return -1
-    }
-
     private fun nextFiles(from: Int, count: Int): List<PanFile> {
         val result = mutableListOf<PanFile>()
         for (step in 1..queueFiles.size) {
@@ -231,83 +207,103 @@ object AudioPlaybackManager {
         return result
     }
 
+    /**
+     * 上一首/下一首直接在播放器队列内跳转，保证一定有声音；
+     * 到达队列末尾时，队列已由播放中的补链逻辑续上。
+     */
     private fun step(delta: Int) {
         val player = controller ?: return
         if (player.mediaItemCount == 0) return
-        val from = player.currentMediaItemIndex.coerceIn(0, player.mediaItemCount - 1)
-        val index = ((from + delta) % player.mediaItemCount + player.mediaItemCount) % player.mediaItemCount
-        val file = player.getMediaItemAt(index).mediaId.toLongOrNull()
-            ?.let { id -> queueFiles.indexOfFirst { it.fsId == id } }
-            ?.takeIf { it >= 0 }
-        if (file != null) startAt(file) else player.seekToDefaultPosition(index).also { player.play() }
+        val count = player.mediaItemCount
+        val from = player.currentMediaItemIndex.coerceIn(0, count - 1)
+        val target = ((from + delta) % count + count) % count
+        val currentId = player.getMediaItemAt(target).mediaId.toLongOrNull() ?: return
+        if (urls.containsKey(currentId)) {
+            player.seekToDefaultPosition(target)
+            player.play()
+            return
+        }
+        // 队列里出现了尚未取链的曲目（理论上不会），退回按目录顺序取链播放。
+        val fileIndex = queueFiles.indexOfFirst { it.fsId == currentId }
+        if (fileIndex >= 0) startAt(fileIndex)
     }
 
+    /** 真正跳到第 index 首：已在播放器队列里就 seek，否则取链后插入并播放。 */
     private fun startAt(index: Int) {
         val file = queueFiles.getOrNull(index) ?: return
         val player = controller ?: return
-        val alreadyInQueue = indexOfMediaItem(player, file.fsId.toString())
         if (urls.containsKey(file.fsId)) {
-            if (alreadyInQueue >= 0) {
-                player.seekToDefaultPosition(alreadyInQueue)
+            val at = findIndex(player, file.fsId)
+            if (at >= 0) {
+                player.seekToDefaultPosition(at)
                 player.play()
             } else {
-                insertAndPlay(file)
+                playInserted(file)
             }
             return
         }
         queueJob?.cancel()
         queueJob = scope.launch {
-            val url = resolveUrl(file)
-            if (url.isBlank()) {
+            if (resolveUrl(file).isBlank()) {
                 _state.value = _state.value.copy(error = "该曲目取链失败")
                 return@launch
             }
-            ensureArtwork(file, url)
-            insertAndPlay(file)
+            ensureArtwork(file, urls.getValue(file.fsId))
+            playInserted(file)
         }
     }
 
-    private fun insertAndPlay(file: PanFile) {
-        val player = controller ?: return
-        if (indexOfMediaItem(player, file.fsId.toString()) < 0) {
-            val at = (player.currentMediaItemIndex + 1).coerceIn(0, player.mediaItemCount)
-            player.addMediaItem(at, mediaItem(file))
+    private fun findIndex(player: Player, fsId: Long): Int {
+        for (i in 0 until player.mediaItemCount) {
+            if (player.getMediaItemAt(i).mediaId == fsId.toString()) return i
         }
-        val target = indexOfMediaItem(player, file.fsId.toString())
-        if (target >= 0) {
-            player.seekToDefaultPosition(target)
+        return -1
+    }
+
+    /** 插入到当前曲目后面并立即播放，同时保证它之前已入队的下一首不被挤乱。 */
+    private fun playInserted(file: PanFile) {
+        val player = controller ?: return
+        if (!urls.containsKey(file.fsId)) return
+        var at = findIndex(player, file.fsId)
+        if (at < 0) {
+            at = (player.currentMediaItemIndex + 1).coerceIn(0, player.mediaItemCount)
+            player.addMediaItem(at, realItem(file))
+            at = findIndex(player, file.fsId)
+        }
+        if (at >= 0) {
+            player.seekToDefaultPosition(at)
             player.play()
         }
     }
 
-    /** 队列里已有的条目不会重复追加；通知栏因此不会重复同名曲目。 */
-    private fun appendIfMissing(file: PanFile) {
-        val player = controller ?: return
-        if (indexOfMediaItem(player, file.fsId.toString()) >= 0) return
-        if (!urls.containsKey(file.fsId)) return
-        player.addMediaItem(mediaItem(file))
-    }
-
-    /** 把当前曲目后面的几首补进队列，维持“下一首”可用。 */
-    private fun prefetchAhead() {
+    /** 自动续队：把当前曲目在目录里的下一首（或末尾后一首）补到队尾，最多保持 2 首待播。 */
+    private fun extendQueue() {
         val player = controller ?: return
         if (queueFiles.isEmpty()) return
-        val id = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
-        val at = queueFiles.indexOfFirst { it.fsId == id }
+        if (player.mediaItemCount > 2) return
+        val currentId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        val at = queueFiles.indexOfFirst { it.fsId == currentId }
         if (at < 0) return
-        for (step in 1..3) {
-            val file = queueFiles.getOrNull(at + step) ?: break
-            if (indexOfMediaItem(player, file.fsId.toString()) >= 0) continue
-            if (urls.containsKey(file.fsId)) appendIfMissing(file) else {
-                scope.launch {
-                    if (resolveUrl(file).isNotBlank()) {
-                        ensureArtwork(file, urls.getValue(file.fsId))
-                        appendIfMissing(file)
-                    }
-                }
-            }
-            break
+        val next = queueFiles.getOrNull(at + 1) ?: return
+        if (findIndex(player, next.fsId) >= 0) return
+        if (urls.containsKey(next.fsId)) {
+            appendIfMissing(next)
+            return
         }
+        scope.launch {
+            if (resolveUrl(next).isNotBlank()) {
+                ensureArtwork(next, urls.getValue(next.fsId))
+                appendIfMissing(next)
+            }
+        }
+    }
+
+    /** 只在队尾追加，不打断当前播放；已有则跳过。 */
+    private fun appendIfMissing(file: PanFile) {
+        val player = controller ?: return
+        if (!urls.containsKey(file.fsId)) return
+        if (findIndex(player, file.fsId) >= 0) return
+        player.addMediaItem(realItem(file))
     }
 
     private suspend fun awaitController(): MediaController {

@@ -62,6 +62,7 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
     var error by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
+        loading = true
         val result = FileRepository(App.instance.api).list("/", num = 200, order = "name")
         files = when (result) {
             is FileRepository.Result.Ok -> result.data.filter {
