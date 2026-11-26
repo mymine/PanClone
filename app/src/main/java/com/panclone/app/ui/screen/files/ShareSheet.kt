@@ -160,7 +160,10 @@ fun ShareDialog(
                                     Modifier
                                         .clip(RoundedCornerShape(50))
                                         .background(if (selected) colors.accent else colors.cardBackground)
-                                        .clickable {
+                                        .clickable(
+                                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                            indication = null,
+                                        ) {
                                             customPwd = value
                                             if (value && pwd.isBlank()) pwd = randomPwd()
                                         }
@@ -208,7 +211,10 @@ fun ShareDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.accent)
-                        .clickable {
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                        ) {
                             if (customPwd && pwd.length != 4) {
                                 Toast.makeText(ctx, "提取码需为 4 位字母或数字", Toast.LENGTH_SHORT).show()
                                 return@clickable
@@ -232,7 +238,11 @@ fun ShareDialog(
                     Modifier
                         .fillMaxWidth()
                          .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onDismiss)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss,
+                        )
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -313,7 +323,10 @@ fun ShareDialog(
                         color = colors.accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { copy(state.link, "链接已复制") }
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) { copy(state.link, "链接已复制") }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
@@ -338,7 +351,10 @@ fun ShareDialog(
                         color = colors.accent,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { copy(state.pwd, "提取码已复制") }
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) { copy(state.pwd, "提取码已复制") }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
@@ -350,7 +366,10 @@ fun ShareDialog(
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
                             .background(colors.cardSecondary)
-                            .clickable { editing = true }
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) { editing = true }
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -361,11 +380,11 @@ fun ShareDialog(
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
                             .background(colors.accent)
-                            .clip(RoundedCornerShape(12.dp))
-                         .clip(RoundedCornerShape(12.dp))
-                          .clip(RoundedCornerShape(12.dp))
-                         .clip(RoundedCornerShape(12.dp))
-                         .clickable(onClick = onDismiss)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                                onClick = onDismiss,
+                            )
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {

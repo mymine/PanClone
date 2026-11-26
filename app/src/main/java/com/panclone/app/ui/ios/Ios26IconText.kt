@@ -4,6 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -60,8 +62,22 @@ fun Ios26IconText(
             .then(
                 when {
                     onClick != null && onLongClick != null ->
-                        Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { onClick() }, onLongClick = { onLongClick() })
-                    onClick != null -> Modifier.noRippleClickable { onClick() }
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .combinedClickable(
+                                interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
+                                indication = null,
+                                onClick = { onClick() },
+                                onLongClick = { onLongClick() },
+                            )
+                    onClick != null ->
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .combinedClickable(
+                                interactionSource = MutableInteractionSource(),
+                                indication = null,
+                                onClick = { onClick() },
+                            )
                     else -> Modifier
                 }
             )

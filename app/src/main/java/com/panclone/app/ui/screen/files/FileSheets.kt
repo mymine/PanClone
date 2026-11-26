@@ -3,6 +3,8 @@
 package com.panclone.app.ui.screen.files
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.WindowInsets
@@ -175,12 +177,15 @@ fun FileActionSheet(
                 actions.chunked(4).forEach { rowActions ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
                         rowActions.forEach { a ->
+                            val actInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            val actPressed by actInteraction.collectIsPressedAsState()
                             Column(
                                 Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
+                                    .background(if (actPressed) colors.press else Color.Transparent)
                                     .clickable(
-                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        interactionSource = actInteraction,
                                         indication = null,
                                     ) { a.action() }
                                     .padding(vertical = 10.dp),
@@ -209,14 +214,16 @@ fun FileActionSheet(
                 }
                 Spacer(Modifier.height(4.dp))
                 // 取消
+                val cancelInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val cancelPressed by cancelInteraction.collectIsPressedAsState()
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(colors.cardSecondary)
+                        .background(if (cancelPressed) colors.press else colors.cardSecondary)
                         .clickable(
-                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            interactionSource = cancelInteraction,
                             indication = null,
                         ) { onDismiss() }
                         .padding(vertical = 12.dp),

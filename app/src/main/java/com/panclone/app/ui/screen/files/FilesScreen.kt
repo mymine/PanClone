@@ -776,6 +776,12 @@ private fun FileRow(
             .padding(vertical = 2.dp)
             .height(60.dp)
             .clip(shape)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .background(
                 when {
                     highlighted -> colors.danger.copy(alpha = 0.18f)
@@ -787,13 +793,6 @@ private fun FileRow(
             )
             .then(
                 if (highlighted) Modifier.border(2.dp, colors.danger, shape) else Modifier,
-            )
-            .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick,
             )
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -862,6 +861,12 @@ private fun FileGridCell(
         Modifier
             .padding(6.dp)
             .clip(RoundedCornerShape(14.dp))
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .background(
                 when {
                     highlighted -> colors.danger.copy(alpha = 0.18f)
@@ -872,13 +877,6 @@ private fun FileGridCell(
             .then(
                 if (highlighted) Modifier.border(2.dp, colors.danger, RoundedCornerShape(14.dp))
                 else Modifier,
-            )
-            .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick,
             )
             .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1128,10 +1126,14 @@ private fun SelectToolbar(
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.BarAction(action: SelectAction) {
     val colors = LocalAppColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Column(
         Modifier
             .weight(1f)
-            .clickable(onClick = action.onClick)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (pressed) colors.press else Color.Transparent)
+            .clickable(interactionSource = interaction, indication = null, onClick = action.onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

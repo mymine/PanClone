@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -81,7 +82,6 @@ private fun GlassSheetFrame(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.34f * alpha))
-                .clip(GlassSheetShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -131,13 +131,18 @@ fun GlassActionSheet(
                 color = contentColor,
             )
             actions.forEach { (label, onClick) ->
+                val rowInteraction = remember { MutableInteractionSource() }
+                val rowPressed by rowInteraction.collectIsPressedAsState()
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(52.dp)
                         .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (rowPressed) contentColor.copy(alpha = 0.10f) else Color.Transparent,
+                        )
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = rowInteraction,
                             indication = null,
                         ) { onClick() },
                     contentAlignment = Alignment.Center,
@@ -145,13 +150,18 @@ fun GlassActionSheet(
                     Text(label, fontSize = 15.sp, color = contentColor)
                 }
             }
+            val cancelInteraction = remember { MutableInteractionSource() }
+            val cancelPressed by cancelInteraction.collectIsPressedAsState()
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(52.dp)
                     .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (cancelPressed) contentColor.copy(alpha = 0.10f) else Color.Transparent,
+                    )
                     .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = cancelInteraction,
                         indication = null,
                     ) { onDismiss() },
                 contentAlignment = Alignment.Center,
@@ -192,27 +202,35 @@ fun GlassCreateFolderSheet(
             )
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth()) {
+                val cancelInteraction = remember { MutableInteractionSource() }
+                val cancelPressed by cancelInteraction.collectIsPressedAsState()
                 Box(
                     Modifier
                         .weight(1f)
                         .height(44.dp)
                         .clip(RoundedCornerShape(50))
-                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (cancelPressed) contentColor.copy(alpha = 0.10f) else Color.Transparent,
+                        )
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = cancelInteraction,
                             indication = null,
                         ) { onDismiss() },
                     contentAlignment = Alignment.Center,
                 ) { Text("取消", color = contentColor.copy(alpha = 0.75f), fontSize = 15.sp) }
                 Spacer(Modifier.width(12.dp))
+                val createInteraction = remember { MutableInteractionSource() }
+                val createPressed by createInteraction.collectIsPressedAsState()
                 Box(
                     Modifier
                         .weight(1f)
                         .height(44.dp)
                         .clip(Capsule())
-                        .clip(Capsule())
+                        .background(
+                            if (createPressed) contentColor.copy(alpha = 0.14f) else Color.Transparent,
+                        )
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = createInteraction,
                             indication = null,
                         ) {
                             onCreate(if (name.isBlank()) "新建文件夹" else name.trim())
@@ -246,26 +264,35 @@ fun GlassConfirmDialog(
             }
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth()) {
+                val cancelInteraction = remember { MutableInteractionSource() }
+                val cancelPressed by cancelInteraction.collectIsPressedAsState()
                 Box(
                     Modifier
                         .weight(1f)
                         .height(44.dp)
                         .clip(RoundedCornerShape(50))
+                        .background(
+                            if (cancelPressed) contentColor.copy(alpha = 0.10f) else Color.Transparent,
+                        )
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = cancelInteraction,
                             indication = null,
                         ) { onDismiss() },
                     contentAlignment = Alignment.Center,
                 ) { Text("取消", color = contentColor.copy(alpha = 0.75f), fontSize = 15.sp) }
                 Spacer(Modifier.width(12.dp))
+                val confirmInteraction = remember { MutableInteractionSource() }
+                val confirmPressed by confirmInteraction.collectIsPressedAsState()
                 Box(
                     Modifier
                         .weight(1f)
                         .height(44.dp)
                         .clip(Capsule())
-                        .clip(Capsule())
+                        .background(
+                            if (confirmPressed) contentColor.copy(alpha = 0.14f) else Color.Transparent,
+                        )
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = confirmInteraction,
                             indication = null,
                         ) { onConfirm() },
                     contentAlignment = Alignment.Center,
