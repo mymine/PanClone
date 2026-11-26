@@ -180,7 +180,7 @@ object AudioPlaybackManager {
             coroutineScope {
                 remaining.forEach { file ->
                     launch(Dispatchers.IO) {
-                        if (thisRun != generation) return@withContext
+                        if (thisRun != generation) return@launch
                         if (resolveUrl(file).isNotBlank()) {
                             ensureArtwork(file, urls.getValue(file.fsId))
                             withContext(Dispatchers.Main) {
