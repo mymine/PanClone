@@ -53,6 +53,7 @@ import com.panclone.app.ui.screen.local.LocalFilePickerScreen
 import com.panclone.app.ui.screen.local.LocalPickerMode
 import com.panclone.app.ui.screen.login.LoginScreen
 import com.panclone.app.ui.screen.music.MusicScreen
+import com.panclone.app.ui.screen.player.AudioPlayerScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
 import com.panclone.app.ui.screen.preview.PreviewScreen
 import com.panclone.app.ui.screen.settings.SettingsScreen
@@ -63,7 +64,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, LOCAL_PICKER }
+private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO, LOCAL_PICKER }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
@@ -115,7 +116,7 @@ fun AppRoot(
     val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
     val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
 
-    BackHandler(enabled = screen == Screen.PREVIEW) {
+    BackHandler(enabled = screen == Screen.PREVIEW || screen == Screen.AUDIO) {
         screen = Screen.MAIN
     }
 
@@ -123,6 +124,11 @@ fun AppRoot(
         Screen.LOGIN -> LoginScreen(onLoggedIn = { screen = Screen.MAIN })
         Screen.PLAYER -> PlayerScreen(file = current, onBack = { screen = Screen.MAIN })
         Screen.PREVIEW -> PreviewScreen(
+            files = previewItems,
+            initialIndex = previewIndex,
+            onBack = { screen = Screen.MAIN },
+        )
+        Screen.AUDIO -> AudioPlayerScreen(
             files = previewItems,
             initialIndex = previewIndex,
             onBack = { screen = Screen.MAIN },
@@ -210,6 +216,7 @@ fun AppRoot(
                                             }
                                             previewIndex = previewItems.indexOfFirst { it.fsId == file.fsId }.coerceAtLeast(0)
                                             AudioPlaybackManager.playQueue(previewItems, previewIndex)
+                                            screen = Screen.AUDIO
                                         }
                                     }
                                 },
@@ -262,9 +269,17 @@ fun AppRoot(
                             } else 0f,
                             isPlaying = playback.isPlaying,
                             backdrop = pageBackdrop,
-                            onOpen = {},
+                            onOpen = {
+                                previewItems = playback.queue
+                                previewIndex = playback.index.coerceIn(playback.queue.indices)
+                                screen = Screen.AUDIO
+                            },
                             onDismissed = {},
-                            onExpand = {},
+                            onExpand = {
+                                previewItems = playback.queue
+                                previewIndex = playback.index.coerceIn(playback.queue.indices)
+                                screen = Screen.AUDIO
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth(0.92f)
