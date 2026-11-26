@@ -375,6 +375,7 @@ private fun RowScope.LiquidTabItem(
                 scaleX = scale
                 scaleY = scale
             }
+            .clip(CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

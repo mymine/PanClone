@@ -60,7 +60,7 @@ fun Ios26IconText(
             .then(
                 when {
                     onClick != null && onLongClick != null ->
-                        Modifier.combinedClickable(onClick = { onClick() }, onLongClick = { onLongClick() })
+                        Modifier.clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = { onClick() }, onLongClick = { onLongClick() })
                     onClick != null -> Modifier.noRippleClickable { onClick() }
                     else -> Modifier
                 }

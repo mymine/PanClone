@@ -154,6 +154,7 @@ fun IosTabRow(
                                 }
                             }
                             .clip(capsuleShape)
+                            .clip(RoundedCornerShape(12.dp))
                             .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,

@@ -346,6 +346,7 @@ private fun CircleBtn(
             .size(32.dp)
             .clip(CircleShape)
             .background(colors.cardSecondary)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -374,7 +374,7 @@ private fun ImageBottomBar(
                             .padding(horizontal = 12.dp)
                             .wrapContentHeight(Alignment.CenterVertically),
                     )
-                    Text("取消", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.clickable(onClick = onRenameCancel).padding(10.dp))
+                    Text("取消", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onRenameCancel).padding(10.dp))
                     Text(
                         "确定",
                         color = Color(0xFF70B7FF),
@@ -412,6 +412,8 @@ private fun androidx.compose.foundation.layout.RowScope.ImageBarAction(
     Column(
         Modifier
             .weight(1f)
+            .clip(RoundedCornerShape(12.dp))
+             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

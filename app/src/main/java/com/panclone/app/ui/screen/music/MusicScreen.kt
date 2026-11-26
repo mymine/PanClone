@@ -159,6 +159,7 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                     Modifier
                         .size(38.dp)
                         .clip(androidx.compose.foundation.shape.CircleShape)
+                         .clip(RoundedCornerShape(12.dp))
                         .clickable(enabled = !loading) { scanTick++ },
                     contentAlignment = Alignment.Center,
                 ) {

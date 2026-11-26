@@ -231,6 +231,7 @@ fun ShareDialog(
                 Box(
                     Modifier
                         .fillMaxWidth()
+                         .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onDismiss)
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
@@ -360,7 +361,11 @@ fun ShareDialog(
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
                             .background(colors.accent)
-                            .clickable(onClick = onDismiss)
+                            .clip(RoundedCornerShape(12.dp))
+                         .clip(RoundedCornerShape(12.dp))
+                          .clip(RoundedCornerShape(12.dp))
+                         .clip(RoundedCornerShape(12.dp))
+                         .clickable(onClick = onDismiss)
                             .padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {

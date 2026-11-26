@@ -81,6 +81,7 @@ private fun GlassSheetFrame(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.34f * alpha))
+                .clip(GlassSheetShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -134,6 +135,7 @@ fun GlassActionSheet(
                     Modifier
                         .fillMaxWidth()
                         .height(52.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -147,6 +149,7 @@ fun GlassActionSheet(
                 Modifier
                     .fillMaxWidth()
                     .height(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -194,6 +197,7 @@ fun GlassCreateFolderSheet(
                         .weight(1f)
                         .height(44.dp)
                         .clip(RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(50))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -205,6 +209,7 @@ fun GlassCreateFolderSheet(
                     Modifier
                         .weight(1f)
                         .height(44.dp)
+                        .clip(Capsule())
                         .clip(Capsule())
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -246,7 +251,10 @@ fun GlassConfirmDialog(
                         .weight(1f)
                         .height(44.dp)
                         .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onDismiss),
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onDismiss() },
                     contentAlignment = Alignment.Center,
                 ) { Text("取消", color = contentColor.copy(alpha = 0.75f), fontSize = 15.sp) }
                 Spacer(Modifier.width(12.dp))
@@ -255,7 +263,11 @@ fun GlassConfirmDialog(
                         .weight(1f)
                         .height(44.dp)
                         .clip(Capsule())
-                        .clickable(onClick = onConfirm),
+                        .clip(Capsule())
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onConfirm() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(confirmText,

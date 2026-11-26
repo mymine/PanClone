@@ -191,6 +191,7 @@ fun Ios26Dialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.45f * progress))
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -328,6 +329,7 @@ fun Ios26DialogButton(
     Box(
         modifier = modifier
             .height(50.dp)
+            .clip(RoundedCornerShape(12.dp))
             .clickable(interactionSource = interaction, indication = null) { onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -407,6 +409,7 @@ private fun Ios26ActionRow(action: Ios26Action, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 50.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(
                 MaterialTheme.colorScheme.primary.copy(alpha = if (pressed) 0.08f else 0f)
             )
@@ -503,6 +506,7 @@ fun Ios26SearchField(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
+                    .clip(CircleShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -543,6 +547,7 @@ fun Ios26Pressable(
                 scaleX = scale
                 scaleY = scale
             }
+            .clip(RoundedCornerShape(12.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = null,

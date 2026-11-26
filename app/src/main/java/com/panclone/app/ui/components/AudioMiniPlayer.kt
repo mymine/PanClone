@@ -116,6 +116,7 @@ fun AudioMiniPlayer(
                     onDragCancel = { scope.launch { offsetX = 0f } },
                 )
             }
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
             .clickable(onClick = onOpen),
     ) {
         Row(

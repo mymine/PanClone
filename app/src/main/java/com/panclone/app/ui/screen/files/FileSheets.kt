@@ -179,6 +179,7 @@ fun FileActionSheet(
                                 Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(14.dp))
+                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable(onClick = a.action)
                                     .padding(vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -212,7 +213,10 @@ fun FileActionSheet(
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(colors.cardSecondary)
-                        .clickable(onClick = onDismiss)
+                        .clip(RoundedCornerShape(16.dp))
+                     .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onDismiss)
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -289,6 +293,7 @@ fun FileDetailDialog(
             Box(
                 Modifier
                     .fillMaxWidth()
+                     .clip(RoundedCornerShape(12.dp))
                     .clip(RoundedCornerShape(14.dp))
                     .background(colors.cardSecondary)
                     .clickable(onClick = onDismiss)
@@ -480,6 +485,7 @@ fun DirPickerDialog(
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { path = d.path }
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
