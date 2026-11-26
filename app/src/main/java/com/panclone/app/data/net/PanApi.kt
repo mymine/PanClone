@@ -524,13 +524,26 @@ class PanApi(private val cookieProvider: () -> String) {
      * 每片 4MB 计算真实 md5；秒传命中（return_type=2）直接完成。
      * onProgress 回调已上传字节数。
      */
-    suspend fun uploadFile(targetPath: String, file: java.io.File, onProgress: (Long) -> Unit) {
-        val size = file.length()
+    /** 原位上传：直接读本地文件。 */
+    suspend fun uploadFile(targetPath: String, file: java.io.File, onProgress: (Long) -> Unit) =
+        uploadStream(targetPath, file.length(), { file.inputStream() }, onProgress)
+
+    /**
+     * 原位上传（不落缓存）：上传源由 openStream 提供——
+     * 本地路径给 FileInputStream，第三方分享给 contentResolver.openInputStream(uri)，
+     * 与 PanNative 的做法一致：不先复制一份到缓存。
+     */
+    suspend fun uploadStream(
+        targetPath: String,
+        size: Long,
+        openStream: () -> java.io.InputStream,
+        onProgress: (Long) -> Unit,
+    ) {
         if (size <= 0) throw IllegalStateException("空文件无法上传")
 
         val sliceCount = ((size + BLOCK_SIZE - 1) / BLOCK_SIZE).toInt().coerceAtLeast(1)
         val md5s = ArrayList<String>(sliceCount)
-        file.inputStream().use { input ->
+        openStream().use { input ->
             val buf = ByteArray(BLOCK_SIZE.toInt())
             while (true) {
                 val n = input.read(buf)
@@ -560,7 +573,7 @@ class PanApi(private val cookieProvider: () -> String) {
 
         // 2) 分片上传（multipart，field 为 file，partseq 从 0 开始）
         var uploaded = 0L
-        file.inputStream().use { input ->
+        openStream().use { input ->
             val buf = ByteArray(BLOCK_SIZE.toInt())
             var seq = 0
             while (true) {

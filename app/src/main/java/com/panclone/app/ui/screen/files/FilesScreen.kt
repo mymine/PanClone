@@ -1,14 +1,11 @@
 package com.panclone.app.ui.screen.files
 
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.graphics.graphicsLayer
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.material.icons.filled.Refresh
@@ -229,22 +226,10 @@ fun FilesScreen(
     }
 
     // 下拉刷新：任意路径、任意滚动位置（只要已到顶部）都能触发，只刷新当前目录。
-    var pullOffset by remember { mutableFloatStateOf(0f) }
-    var refreshing by remember { mutableStateOf(false) }
     val currentAtTop = if (state.viewMode == ViewMode.LIST) {
         !listState.canScrollBackward
     } else {
         !gridState.canScrollBackward
-    }
-    LaunchedEffect(state.refreshing) {
-        if (!state.refreshing && refreshing) {
-            refreshing = false
-            pullOffset = 0f
-        }
-    }
-    LaunchedEffect(state.path) {
-        pullOffset = 0f
-        refreshing = false
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -255,41 +240,7 @@ fun FilesScreen(
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
                 .background(colors.pageBackground)
-                .then(
-                    Modifier.nestedScroll(
-                        object : NestedScrollConnection {
-                            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                                // 先让列表自己消费向上滚动（正常浏览）。
-                                if (available.y < 0 && pullOffset > 0f) {
-                                    val consumed = maxOf(available.y, -pullOffset)
-                                    pullOffset += consumed
-                                    return Offset(0f, consumed)
-                                }
-                                return Offset.Zero
-                            }
-
-                            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                                // 已经到顶还继续下拉时，跟手累积位移（带阻尼）。
-                                if (available.y > 0f && !listState.canScrollBackward && !gridState.canScrollBackward) {
-                                    pullOffset = (pullOffset + available.y * 0.5f).coerceIn(0f, PULL_MAX)
-                                    return Offset(0f, available.y)
-                                }
-                                return Offset.Zero
-                            }
-
-                            override suspend fun onPreFling(available: Velocity): Velocity {
-                                if (pullOffset > PULL_TRIGGER && !refreshing) {
-                                    refreshing = true
-                                    pullOffset = PULL_HOLD
-                                    vm.refresh()
-                                } else if (!refreshing) {
-                                    pullOffset = 0f
-                                }
-                                return Velocity.Zero
-                            }
-                        },
-                    ),
-                ),
+,
         ) {
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -310,7 +261,6 @@ fun FilesScreen(
                         .fillMaxSize()
                         .padding(top = 3.dp)
                         // 下拉跟手：整表随手指下移，指示器固定在顶部。
-                        .graphicsLayer { translationY = pullOffset },
                     state = listState,
                 ) {
                     item { Spacer(Modifier.height(120.dp)) }
@@ -340,7 +290,6 @@ fun FilesScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 8.dp)
-                        .graphicsLayer { translationY = pullOffset },
                 ) {
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(4) }) {
                         Spacer(Modifier.height(120.dp))
@@ -367,44 +316,6 @@ fun FilesScreen(
         }
 
         // ===== 下拉刷新指示器：跟随下拉距离缩放与旋转 =====
-        if (pullOffset > 0f || refreshing) {
-            val progress = (pullOffset / PULL_TRIGGER).coerceIn(0f, 1f)
-            val spin = rememberInfiniteTransition(label = "pullSpin")
-            val angle by spin.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(900, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "pullAngle",
-            )
-            val baseTop = 96.dp + pullOffset.dp / 2
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = baseTop)
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(colors.cardBackground)
-                    .border(0.7.dp, colors.separator, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (refreshing) Icons.Default.Refresh else Icons.Default.ArrowDownward,
-                    contentDescription = if (refreshing) "正在刷新" else "下拉刷新",
-                    tint = colors.accent,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .graphicsLayer {
-                            if (refreshing) rotationZ = angle
-                            else rotationZ = 180f * progress
-                            alpha = if (refreshing) 1f else 0.5f + 0.5f * progress
-                        },
-                )
-            }
-        }
-
         // ===== 悬浮顶栏：与底栏同款毛玻璃，延伸进状态栏 =====
         Box(
             Modifier
@@ -1340,6 +1251,3 @@ internal fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {
 }
 
 /** 下拉刷新：触发距离与保持高度（px）。 */
-private const val PULL_TRIGGER = 220f
-private const val PULL_MAX = 420f
-private const val PULL_HOLD = 140f

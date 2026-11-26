@@ -1,6 +1,7 @@
 package com.panclone.app
 
 import android.app.Application
+import kotlinx.coroutines.launch
 import com.panclone.app.data.ExternalUploadManager
 import com.panclone.app.data.TransferManager
 import com.panclone.app.data.net.PanApi
@@ -27,6 +28,9 @@ class App : Application() {
         api = PanApi { session.cookie }
         externalUploads = ExternalUploadManager()
         com.panclone.app.player.AudioPlaybackManager.initialize(this)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            com.panclone.app.data.CacheStore.trim(this@App)
+        }
         transfers = TransferManager(
             context = this,
             api = api,

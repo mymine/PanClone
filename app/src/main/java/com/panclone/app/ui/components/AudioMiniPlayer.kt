@@ -76,6 +76,7 @@ fun AudioMiniPlayer(
     backdrop: Backdrop,
     onOpen: () -> Unit,
     onDismissed: () -> Unit,
+    onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
@@ -84,12 +85,14 @@ fun AudioMiniPlayer(
     else Color(0xFF121212).copy(alpha = 0.55f)
     val scope = rememberCoroutineScope()
     var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
 
     Box(
         modifier
             .height(64.dp)
             .graphicsLayer {
                 translationX = offsetX
+                translationY = offsetY
                 alpha = (1f - abs(offsetX) / 420f).coerceIn(0.2f, 1f)
             }
             .drawBackdrop(
@@ -103,20 +106,32 @@ fun AudioMiniPlayer(
                 onDrawSurface = { drawRect(container) },
             )
             .pointerInput(Unit) {
-                // 只有左右跟手移动删除；展开交给点击整条。
+                // 左右滑动移除；纵向拖动超过 1/3 高度后跟手展开（不直接跳转）。
                 detectDragGestures(
                     onDrag = { change, drag ->
                         change.consume()
                         offsetX += drag.x
+                        offsetY = (offsetY + drag.y).coerceAtMost(0f)
                     },
                     onDragEnd = {
-                        if (abs(offsetX) > 150f) {
-                            AudioPlaybackManager.dismissAndStop()
-                            onDismissed()
+                        when {
+                            abs(offsetX) > 150f -> {
+                                AudioPlaybackManager.dismissAndStop()
+                                onDismissed()
+                            }
+                            offsetY < -60f -> onExpand()
                         }
-                        scope.launch { offsetX = 0f }
+                        scope.launch {
+                            offsetX = 0f
+                            offsetY = 0f
+                        }
                     },
-                    onDragCancel = { scope.launch { offsetX = 0f } },
+                    onDragCancel = {
+                        scope.launch {
+                            offsetX = 0f
+                            offsetY = 0f
+                        }
+                    },
                 )
             }
             .clickable(onClick = onOpen),

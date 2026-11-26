@@ -417,7 +417,7 @@ object AudioPlaybackManager {
         _artwork.value = _artwork.value + (id to bytes)
     }
 
-    private fun artworkFile(id: Long): File = File(appContext.cacheDir, "audio_artwork/$id.img")
+    private fun artworkFile(id: Long): File = com.panclone.app.data.CacheStore.artworkFile(appContext, id)
 
     private fun publish() {
         val player = controller ?: return

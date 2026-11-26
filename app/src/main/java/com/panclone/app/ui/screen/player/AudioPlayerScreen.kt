@@ -6,6 +6,8 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,9 +112,45 @@ fun AudioPlayerScreen(
         if (!dragging) sliderValue = progress
     }
 
+    // 跟手收回：拖动位移直接作用于整页；位移过半即关闭，否则弹回（同小米播放器判定）。
+    val dragOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var pageHeight by remember { mutableFloatStateOf(1f) }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        pageHeight = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .offset { androidx.compose.ui.unit.IntOffset(0, dragOffset.value.toInt()) },
+        ) {
+    // 跟手收回：位移直接作用于整页；松手时位移过半即关闭，否则弹回（同小米播放器判定）。
+    val dragOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var pageHeight by remember { mutableFloatStateOf(1f) }
+
     Box(
         Modifier
             .fillMaxSize()
+            .onSizeChanged { pageHeight = it.height.coerceAtLeast(1).toFloat() }
+            .offset { androidx.compose.ui.unit.IntOffset(0, dragOffset.value.toInt()) }
+            .pointerInput(Unit) {
+                androidx.compose.foundation.gestures.detectVerticalDragGestures(
+                    onVerticalDrag = { change, amount ->
+                        change.consume()
+                        scope.launch { dragOffset.snapTo((dragOffset.value + amount).coerceAtLeast(0f)) }
+                    },
+                    onDragEnd = {
+                        scope.launch {
+                            if (dragOffset.value / pageHeight > 0.5f) onBack()
+                            else dragOffset.animateTo(0f, androidx.compose.animation.core.spring(0f, 400f))
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch { dragOffset.animateTo(0f, androidx.compose.animation.core.spring(0f, 400f)) }
+                    },
+                )
+            }
             .background(Color(0xFF07111F)),
     ) {
         if (cover != null) {
@@ -452,4 +491,7 @@ fun AudioPlayerScreen(
             }
         }
     }
+        }
+    }
 }
+

@@ -113,6 +113,8 @@ data class TransferTask(
     val size: Long = 0,
     val thumb: String = "",
     val directUrl: String = "",
+    /** 第三方分享上传时的源 URI（原位读取，不复制到缓存）。 */
+    val sourceUri: String = "",
     val done: Long = 0,
     /** 完成时间（秒），已完成组内按此倒序 */
     val doneAt: Long = 0,

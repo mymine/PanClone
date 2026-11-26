@@ -127,6 +127,23 @@ class TransferManager(
         return task
     }
 
+    /** 第三方分享上传：只记录 URI，上传时原位读取。 */
+    fun addUploadUri(uri: android.net.Uri, name: String, size: Long, remoteDir: String): TransferTask {
+        val remote = if (remoteDir.endsWith("/")) remoteDir else "$remoteDir/"
+        val task = TransferTask(
+            id = UUID.randomUUID().toString(),
+            kind = TransferKind.UPLOAD,
+            name = name,
+            remotePath = remote + name,
+            localPath = "",
+            size = size,
+            sourceUri = uri.toString(),
+        )
+        _tasks.value = _tasks.value + task
+        persist()
+        return task
+    }
+
     fun start(taskId: String) {
         val task = _tasks.value.find { it.id == taskId } ?: return
         if (jobs[taskId]?.isActive == true) return
@@ -298,6 +315,16 @@ class TransferManager(
 
     /** 上传：web 三步链 precreate → superfile2 → create（4MB/片，支持秒传） */
     private suspend fun upload(taskId: String, task: TransferTask) {
+        if (task.sourceUri.isNotBlank()) {
+            // 第三方分享：原位读取 URI，不复制到缓存。
+            val uri = android.net.Uri.parse(task.sourceUri)
+            api.uploadStream(task.remotePath, task.size, {
+                context.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("无法读取所选文件")
+            }) { n -> update(taskId) { it.copy(done = n) } }
+            update(taskId) { it.copy(done = task.size) }
+            return
+        }
         val local = File(task.localPath)
         if (!local.exists()) throw IllegalStateException("本地文件不存在")
         api.uploadFile(task.remotePath, local) { n ->

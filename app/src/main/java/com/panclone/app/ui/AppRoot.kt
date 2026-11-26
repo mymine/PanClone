@@ -71,7 +71,7 @@ private val AUDIO_EXTS = setOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape",
 
 // 底栏图标：官方百度网盘 App 资源（nor 默认灰版 / pre 选中蓝版）；
 // 「我的」显示登录后的真实头像。
-private fun buildNavItems(avatarUrl: String?, musicArtwork: Any? = null) = listOf(
+private fun buildNavItems(avatarUrl: String?) = listOf(
     NavItem(
         "文件",
         iconRes = com.panclone.app.R.drawable.tab_file_nor,
@@ -85,7 +85,6 @@ private fun buildNavItems(avatarUrl: String?, musicArtwork: Any? = null) = listO
     NavItem(
         "音乐",
         icon = IosIcons.Music,
-        spinningArtwork = musicArtwork,
     ),
     NavItem(
         "我的",
@@ -278,6 +277,11 @@ fun AppRoot(
                                 screen = Screen.AUDIO
                             },
                             onDismissed = {},
+                            onExpand = {
+                                previewItems = playback.queue
+                                previewIndex = playback.index.coerceIn(playback.queue.indices)
+                                screen = Screen.AUDIO
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth(0.92f)
@@ -286,10 +290,8 @@ fun AppRoot(
                     }
 
                     if (!(tab == 0 && filesState.selectMode)) {
-                        // 只有真实取到专辑封面才在底栏音乐位显示旋转封面。
-                        val nowPlayingArtwork: Any? = playbackArtwork[playback.mediaId]
                         LiquidGlassTabBar(
-                            items = buildNavItems(avatarUrl, nowPlayingArtwork),
+                            items = buildNavItems(avatarUrl),
                             selectedIndex = tab,
                             backdrop = pageBackdrop,
                             onSelected = { tab = it },
@@ -331,15 +333,20 @@ fun AppRoot(
                     val uris = pending.uris
                     App.instance.externalUploads.consume()
                     CoroutineScope(Dispatchers.IO).launch {
-                        val files = uris.mapNotNull { copyToCache(ctx, it) }
+                        var count = 0
+                        uris.forEach { uri ->
+                            val info = queryNameAndSize(ctx, uri) ?: return@forEach
+                            val task = App.instance.transfers.addUploadUri(
+                                uri = uri,
+                                name = info.first,
+                                size = info.second,
+                                remoteDir = destination,
+                            )
+                            App.instance.transfers.start(task.id)
+                            count++
+                        }
                         kotlinx.coroutines.withContext(Dispatchers.Main) {
-                            UploadCoordinator.uploadFiles(files, destination) { count, error ->
-                                Toast.makeText(
-                                    ctx,
-                                    error ?: "已加入上传队列 $count 项",
-                                    if (error == null) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
-                                ).show()
-                            }
+                            Toast.makeText(ctx, "已加入上传队列 $count 项", Toast.LENGTH_SHORT).show()
                         }
                     }
                 },
@@ -348,24 +355,15 @@ fun AppRoot(
     }
 }
 
-/** 拷贝所选文件到 cache（真实文件名，重名自动加序号），供上传链使用 */
-private fun copyToCache(ctx: android.content.Context, uri: android.net.Uri): java.io.File? = runCatching {
-    var name = "upload_${System.currentTimeMillis()}"
+/** 读取分享 URI 的显示名与大小（用于原位上传，不复制文件）。 */
+private fun queryNameAndSize(ctx: android.content.Context, uri: android.net.Uri): Pair<String, Long>? =
     runCatching {
-        ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() }?.let { name = it }
+        ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+            val name = if (nameIdx >= 0) c.getString(nameIdx) else null
+            val size = if (sizeIdx >= 0 && !c.isNull(sizeIdx)) c.getLong(sizeIdx) else 0L
+            if (name.isNullOrBlank()) null else name to size
         }
-    }
-    val base = name.substringBeforeLast('.', name)
-    val ext = if (name.contains('.')) "." + name.substringAfterLast('.') else ""
-    var out = java.io.File(ctx.cacheDir, name)
-    var i = 1
-    while (out.exists()) {
-        out = java.io.File(ctx.cacheDir, "$base($i)$ext")
-        i++
-    }
-    ctx.contentResolver.openInputStream(uri)?.use { input ->
-        out.outputStream().use { input.copyTo(it) }
-    } ?: return null
-    out
-}.getOrNull()
+    }.getOrNull()

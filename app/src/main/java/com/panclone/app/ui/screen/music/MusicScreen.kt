@@ -1,8 +1,6 @@
 package com.panclone.app.ui.screen.music
 
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -12,7 +10,6 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -75,10 +72,9 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
     var error by remember { mutableStateOf("") }
 
     val context = androidx.compose.ui.platform.LocalContext.current
-    val cacheFile = remember { java.io.File(context.filesDir, "music_cache.txt") }
+    // 音频索引属于可重建缓存，放 cacheDir，不进用户数据目录。
+    val cacheFile = remember { java.io.File(context.cacheDir, "music_index.txt") }
 
-    var refreshing by remember { mutableStateOf(false) }
-    var pullOffset by remember { mutableFloatStateOf(0f) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
     // 触发一次“加载/重扫”：0=启动，>0=下拉刷新次数。
@@ -112,7 +108,6 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
         }
 
         // 无缓存或手动下拉：后台全盘搜索一次并写缓存。
-        refreshing = true
         error = ""
         val repo = FileRepository(App.instance.api)
         val hits = linkedMapOf<Long, PanFile>()
@@ -138,100 +133,41 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
         }
         files = sorted
         loading = false
-        refreshing = false
-        pullOffset = 0f
     }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(colors.pageBackground)
-            .nestedScroll(
-                object : NestedScrollConnection {
-                    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                        if (available.y < 0 && pullOffset > 0f) {
-                            val consumed = maxOf(available.y, -pullOffset)
-                            pullOffset += consumed
-                            return Offset(0f, consumed)
-                        }
-                        return Offset.Zero
-                    }
-
-                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                        if (available.y > 0f && !listState.canScrollBackward) {
-                            pullOffset = (pullOffset + available.y * 0.5f).coerceIn(0f, PULL_MAX)
-                            return Offset(0f, available.y)
-                        }
-                        return Offset.Zero
-                    }
-
-                    override suspend fun onPreFling(available: Velocity): Velocity {
-                        if (pullOffset > PULL_TRIGGER && !refreshing) {
-                            refreshing = true
-                            pullOffset = PULL_HOLD
-                            scanTick++
-                        } else if (!refreshing) {
-                            pullOffset = 0f
-                            refreshing = false
-                        }
-                        return Velocity.Zero
-                    }
-                },
-            ),
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)) {
-                Text("音乐", color = colors.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    if (files.isEmpty()) "扫描网盘目录后在这里显示音频"
-                    else "网盘音频 · ${files.size} 首",
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                )
-            }
-
-            if (pullOffset > 0f || refreshing) {
-                val progress = (pullOffset / PULL_TRIGGER).coerceIn(0f, 1f)
-                val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "musicPull")
-                val angle by spin.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                        animation = androidx.compose.animation.core.tween(
-                            900,
-                            easing = androidx.compose.animation.core.LinearEasing,
-                        ),
-                        repeatMode = androidx.compose.animation.core.RepeatMode.Restart,
-                    ),
-                    label = "musicPullAngle",
-                )
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("音乐", color = colors.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (files.isEmpty()) "点击右上角刷新以获取网盘音频"
+                        else "网盘音频 · ${files.size} 首",
+                        color = colors.textSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+                // 刷新放在右上角：点击才重新全盘搜索并覆盖缓存。
                 Box(
                     Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .padding(top = 4.dp),
+                        .size(38.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable(enabled = !loading) { scanTick++ },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(colors.cardBackground)
-                            .border(0.7.dp, colors.separator, androidx.compose.foundation.shape.CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (refreshing) Icons.Default.Refresh else Icons.Default.ArrowDownward,
-                            contentDescription = if (refreshing) "正在刷新" else "下拉刷新",
-                            tint = colors.accent,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .graphicsLayer {
-                                    if (refreshing) rotationZ = angle else rotationZ = 180f * progress
-                                    alpha = if (refreshing) 1f else 0.5f + 0.5f * progress
-                                },
-                        )
-                    }
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "刷新音频列表",
+                        tint = colors.accent,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             }
 
@@ -249,7 +185,6 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                     Modifier
                         .fillMaxSize()
                         .padding(horizontal = 12.dp)
-                        .graphicsLayer { translationY = pullOffset },
                     state = listState,
                 ) {
                     itemsIndexed(files, key = { _, file -> file.fsId }) { index, file ->
@@ -338,6 +273,3 @@ private val AUDIO_EXTENSIONS = setOf("mp3", "flac", "aac", "wav", "m4a", "ogg", 
 private val AUDIO_KEYWORDS = listOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma")
 
 /** 下拉刷新：触发距离与保持高度（px）。 */
-private const val PULL_TRIGGER = 220f
-private const val PULL_MAX = 420f
-private const val PULL_HOLD = 140f
