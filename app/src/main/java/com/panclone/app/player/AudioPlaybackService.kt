@@ -29,6 +29,8 @@ class AudioPlaybackService : MediaSessionService() {
         super.onCreate()
         val player = ExoPlayer.Builder(this).build().apply {
             setWakeMode(C.WAKE_MODE_NETWORK)
+            // 播完自动排下一首；队列走完停在最后一首。
+            repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
         }
         session = MediaSession.Builder(this, player).build()
         val provider = DefaultMediaNotificationProvider.Builder(this).build().apply {

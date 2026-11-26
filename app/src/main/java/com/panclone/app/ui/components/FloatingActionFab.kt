@@ -1,19 +1,15 @@
 package com.panclone.app.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,13 +40,17 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.shapes.Capsule
 import com.panclone.app.ui.theme.LocalAppColors
 
 /**
- * 文件页悬浮圆按钮：点击展开「上传 / 新建文件夹」。
+ * 文件页悬浮操作按钮。
  *
- * backdrop 由调用方传入（列表内容的 layerBackdrop）。
- * 关键：本组件必须绘制在捕获层之外，否则 backdrop 自引用会让 RenderThread 崩溃。
+ * 点击后不再弹窗：在按钮正上方展开一块与底栏同参数的玻璃面板
+ * （vibrancy + blur + lens），提供「上传文件 / 新建文件夹」两项。
+ * 必须绘制在捕获层之外，否则 backdrop 会自引用。
  */
 @Composable
 fun FloatingActionFab(
@@ -59,33 +60,59 @@ fun FloatingActionFab(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
+    val light = androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() >= 0.5f
+    val container = if (light) Color(0xFFFAFAFA).copy(alpha = 0.55f)
+    else Color(0xFF121212).copy(alpha = 0.55f)
     var expanded by remember { mutableStateOf(false) }
     val rotate by animateFloatAsState(
         targetValue = if (expanded) 45f else 0f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
         label = "fabRotate",
     )
+    val panelAlpha by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 700f),
+        label = "fabPanel",
+    )
 
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.End,
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Bottom,
+        verticalArrangement = Arrangement.Bottom,
     ) {
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn() + scaleIn(initialScale = 0.8f),
-            exit = fadeOut() + scaleOut(targetScale = 0.8f),
-        ) {
-            Column(horizontalAlignment = Alignment.End) {
-                FabPill("上传文件", Icons.Outlined.Upload, backdrop) {
-                    expanded = false; onUpload()
+        if (panelAlpha > 0.01f) {
+            Column(
+                Modifier
+                    .graphicsLayer {
+                        alpha = panelAlpha
+                        translationY = (1f - panelAlpha) * 16.dp.toPx()
+                    }
+                    .width(184.dp)
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shape = { RoundedCornerShape(22.dp) },
+                        effects = {
+                            vibrancy()
+                            blur(8.dp.toPx())
+                            lens(24.dp.toPx(), 24.dp.toPx())
+                        },
+                        highlight = null,
+                        shadow = null,
+                        innerShadow = null,
+                        onDrawSurface = { drawRect(container) },
+                    )
+                    .padding(6.dp),
+            ) {
+                PanelAction("上传文件", Icons.Outlined.Upload) {
+                    expanded = false
+                    onUpload()
                 }
-                Spacer(Modifier.height(10.dp))
-                FabPill("新建文件夹", Icons.Outlined.CreateNewFolder, backdrop) {
-                    expanded = false; onCreateFolder()
+                PanelAction("新建文件夹", Icons.Outlined.CreateNewFolder) {
+                    expanded = false
+                    onCreateFolder()
                 }
-                Spacer(Modifier.height(12.dp))
             }
+            Spacer(Modifier.height(10.dp))
         }
 
         Box(
@@ -99,19 +126,18 @@ fun FloatingActionFab(
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { CircleShape },
-                    effects = { blur(20.dp.toPx()) },
+                    effects = {
+                        vibrancy()
+                        blur(8.dp.toPx())
+                        lens(24.dp.toPx(), 24.dp.toPx())
+                    },
                     highlight = null,
                     shadow = null,
                     innerShadow = null,
-                    onDrawSurface = {
-                        drawRect(
-                            if (colors.isDark) Color.Black.copy(alpha = 0.28f)
-                            else Color.White.copy(alpha = 0.28f)
-                        )
-                    },
+                    onDrawSurface = { drawRect(container) },
                 )
                 .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                     indication = null,
                 ) { expanded = !expanded },
             contentAlignment = Alignment.Center,
@@ -127,44 +153,32 @@ fun FloatingActionFab(
 }
 
 @Composable
-private fun FabPill(
-    text: String,
-    icon: ImageVector,
-    backdrop: Backdrop,
-    onClick: () -> Unit,
-) {
+private fun PanelAction(text: String, icon: ImageVector, onClick: () -> Unit) {
     val colors = LocalAppColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 900f),
-        label = "pillScale",
-    )
     Row(
         Modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(24.dp))
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { RoundedCornerShape(24.dp) },
-                effects = { blur(24.dp.toPx()) },
-                highlight = null,
-                shadow = null,
-                innerShadow = null,
-                onDrawSurface = {
-                    drawRect(
-                        if (colors.isDark) Color.Black.copy(alpha = 0.42f)
-                        else Color.White.copy(alpha = 0.42f)
-                    )
-                },
-            )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = colors.accent, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
+        Box(
+            Modifier
+                .size(30.dp)
+                .clip(Capsule())
+                .background(colors.accent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text,
+            color = colors.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }

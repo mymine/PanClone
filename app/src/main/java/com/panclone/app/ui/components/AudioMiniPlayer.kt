@@ -2,6 +2,7 @@ package com.panclone.app.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -62,8 +62,10 @@ import kotlin.math.abs
 
 /**
  * 底栏上方的迷你播放器。
- * 左右跟手拖动超过阈值即移除（并停掉后台服务）；上拉跟手超过阈值直接展开全屏播放器。
- * 图标点击不会命中拖动手势，因此上一曲/下一曲能正常响应。
+ *
+ * 手势只作用于整条胶囊：横向跟手位移用于移除，纵向跟手位移用于展开完整播放器；
+ * 图标按钮不享用拖动手势，所以上一曲/播放/下一曲点击始终有效。
+ * 展开进度通过 progress 回调交给调用方，实现真正的“跟手展开”。
  */
 @Composable
 fun AudioMiniPlayer(
@@ -74,6 +76,7 @@ fun AudioMiniPlayer(
     backdrop: Backdrop,
     onOpen: () -> Unit,
     onDismissed: () -> Unit,
+    onExpandProgress: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
@@ -83,6 +86,7 @@ fun AudioMiniPlayer(
     val scope = rememberCoroutineScope()
     var offsetX by remember { mutableFloatStateOf(0f) }
     var offsetY by remember { mutableFloatStateOf(0f) }
+    val maxLift = 160f
 
     Box(
         modifier
@@ -90,7 +94,7 @@ fun AudioMiniPlayer(
             .graphicsLayer {
                 translationX = offsetX
                 translationY = offsetY
-                alpha = (1f - abs(offsetX) / 480f).coerceIn(0.25f, 1f)
+                alpha = (1f - abs(offsetX) / 420f).coerceIn(0.2f, 1f)
             }
             .drawBackdrop(
                 backdrop = backdrop,
@@ -107,26 +111,32 @@ fun AudioMiniPlayer(
                     onDrag = { change, drag ->
                         change.consume()
                         offsetX += drag.x
-                        offsetY = (offsetY + drag.y).coerceIn(-160f, 0f)
+                        offsetY = (offsetY + drag.y).coerceIn(-maxLift, 0f)
+                        onExpandProgress((offsetY / -maxLift).coerceIn(0f, 1f))
                     },
                     onDragEnd = {
                         when {
-                            abs(offsetX) > 180f -> {
+                            abs(offsetX) > 150f -> {
                                 AudioPlaybackManager.dismissAndStop()
                                 onDismissed()
                             }
-                            offsetY < -110f -> onOpen()
+                            offsetY < -maxLift * 0.35f -> onOpen()
                         }
-                        offsetX = 0f
-                        offsetY = 0f
+                        scope.launch {
+                            offsetX = 0f
+                            offsetY = 0f
+                            onExpandProgress(0f)
+                        }
                     },
                     onDragCancel = {
-                        offsetX = 0f
-                        offsetY = 0f
+                        scope.launch {
+                            offsetX = 0f
+                            offsetY = 0f
+                            onExpandProgress(0f)
+                        }
                     },
                 )
             }
-            // 整条只负责“点开完整播放器”；左右滑移除、上拉展开由前面的拖动手势处理。
             .clickable(onClick = onOpen),
     ) {
         Row(
@@ -146,10 +156,10 @@ fun AudioMiniPlayer(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = AudioPlaybackManager::previous, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = { AudioPlaybackManager.previous() }, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.SkipPrevious, "上一曲", tint = colors.textPrimary)
             }
-            IconButton(onClick = AudioPlaybackManager::playOrPause, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = { AudioPlaybackManager.playOrPause() }, modifier = Modifier.size(40.dp)) {
                 Icon(
                     if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                     "播放/暂停",
@@ -157,7 +167,7 @@ fun AudioMiniPlayer(
                     modifier = Modifier.size(25.dp),
                 )
             }
-            IconButton(onClick = AudioPlaybackManager::next, modifier = Modifier.size(38.dp)) {
+            IconButton(onClick = { AudioPlaybackManager.next() }, modifier = Modifier.size(38.dp)) {
                 Icon(Icons.Default.SkipNext, "下一曲", tint = colors.textPrimary)
             }
         }

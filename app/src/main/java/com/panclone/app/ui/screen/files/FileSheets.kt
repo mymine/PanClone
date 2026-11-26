@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -311,8 +314,13 @@ fun DirPickerDialog(
     var path by remember { mutableStateOf("/") }
     var dirs by remember { mutableStateOf<List<PanFile>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var newName by remember { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
+    var message by remember { mutableStateOf("") }
 
-    LaunchedEffect(path) {
+    LaunchedEffect(path, reload) {
         loading = true
         val r = repo.list(path)
         dirs = (r as? FileRepository.Result.Ok)?.data
@@ -358,6 +366,20 @@ fun DirPickerDialog(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable { creating = !creating; newName = "" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.CreateNewFolder,
+                        contentDescription = "新建文件夹",
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.textSecondary,
+                    )
+                }
                 Text(
                     "选择此目录",
                     fontSize = 14.sp,
@@ -367,6 +389,70 @@ fun DirPickerDialog(
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onPick(path) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+
+            if (creating) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.foundation.text.BasicTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                        ),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.accent),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.cardSecondary)
+                            .padding(horizontal = 12.dp)
+                            .wrapContentHeight(Alignment.CenterVertically),
+                        decorationBox = { inner ->
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                                if (newName.isEmpty()) {
+                                    Text("新文件夹名称", fontSize = 14.sp, color = colors.textTertiary)
+                                }
+                                inner()
+                            }
+                        },
+                    )
+                    Text(
+                        "创建",
+                        color = colors.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable {
+                                val name = newName.trim()
+                                if (name.isNotBlank()) {
+                                    scope.launch {
+                                        when (val r = repo.createFolder(path, name)) {
+                                            is FileRepository.Result.Ok -> {
+                                                creating = false
+                                                newName = ""
+                                                reload++
+                                            }
+                                            is FileRepository.Result.Err -> message = r.message
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            if (message.isNotBlank()) {
+                Text(
+                    message,
+                    color = colors.danger,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 )
             }
             Box(

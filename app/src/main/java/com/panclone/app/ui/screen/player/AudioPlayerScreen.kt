@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -77,6 +78,8 @@ fun AudioPlayerScreen(
     val playback by AudioPlaybackManager.state.collectAsState()
     val artwork by AudioPlaybackManager.artwork.collectAsState()
     var showQueue by remember { mutableStateOf(false) }
+    var showSleep by remember { mutableStateOf(false) }
+    val sleepAt by AudioPlaybackManager.sleepAt.collectAsState()
     var dragging by remember { mutableStateOf(false) }
     var sliderValue by remember { mutableStateOf(0f) }
 
@@ -92,7 +95,11 @@ fun AudioPlayerScreen(
         ?: queue.getOrNull(playback.index.coerceIn(queue.indices))
         ?: files.getOrNull(initialIndex.coerceIn(files.indices))
     val currentId = currentFile?.fsId ?: 0L
-    val cover: Any? = artwork[currentId] ?: currentFile?.let(::thumbUrlOf)
+    // 切歌时先保留上一张封面，等新封面到位再替换，避免整页闪一下。
+    var lastCover by remember { mutableStateOf<Any?>(null) }
+    val resolvedCover: Any? = artwork[currentId] ?: currentFile?.let(::thumbUrlOf)
+    LaunchedEffect(resolvedCover) { if (resolvedCover != null) lastCover = resolvedCover }
+    val cover: Any? = resolvedCover ?: lastCover
     val duration = playback.durationMs.coerceAtLeast(0L)
     val progress = if (duration > 0) playback.positionMs.toFloat() / duration else 0f
     LaunchedEffect(progress, dragging) {
@@ -158,6 +165,13 @@ fun AudioPlayerScreen(
                 )
             }
             Spacer(Modifier.width(8.dp))
+            IconButton(onClick = { showSleep = true }) {
+                Icon(
+                    Icons.Default.Bedtime,
+                    contentDescription = "定时关闭",
+                    tint = if (sleepAt > 0) Color(0xFF70B7FF) else Color.White.copy(alpha = 0.8f),
+                )
+            }
         }
 
         Column(
@@ -239,6 +253,58 @@ fun AudioPlayerScreen(
                 }
             }
         }
+    }
+
+    if (showSleep) {
+        val minutes = listOf(10, 20, 30, 45, 60)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSleep = false },
+            containerColor = Color(0xFF141C28),
+            titleContentColor = Color.White,
+            textContentColor = Color.White.copy(alpha = 0.75f),
+            title = { Text("定时关闭", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column {
+                    minutes.forEach { m ->
+                        Text(
+                            "$m 分钟",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    AudioPlaybackManager.setSleepTimer(m)
+                                    showSleep = false
+                                }
+                                .padding(vertical = 11.dp, horizontal = 4.dp),
+                        )
+                    }
+                    if (sleepAt > 0) {
+                        Text(
+                            "关闭定时",
+                            color = Color(0xFFFF8A80),
+                            fontSize = 15.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    AudioPlaybackManager.setSleepTimer(0)
+                                    showSleep = false
+                                }
+                                .padding(vertical = 11.dp, horizontal = 4.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                Text(
+                    "取消",
+                    color = Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.clickable { showSleep = false }.padding(12.dp),
+                )
+            },
+        )
     }
 
     if (showQueue) {

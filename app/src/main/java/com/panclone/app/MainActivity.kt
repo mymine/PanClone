@@ -65,17 +65,9 @@ class MainActivity : ComponentActivity() {
         submitExternalLink(intent)
     }
 
+    /** 只处理第三方分享的文件；分享链接识别已移除。 */
     private fun submitExternalLink(intent: android.content.Intent?) {
-        val raw = when (intent?.action) {
-            android.content.Intent.ACTION_VIEW -> intent.dataString
-            android.content.Intent.ACTION_SEND -> intent.getStringExtra(android.content.Intent.EXTRA_TEXT)
-            else -> null
-        }
         val app = application as? App
-        // 分享链接深链暂停：保留解析入口但不上报，避免误弹出；
-        // ACTION_SEND 的文件上传逻辑继续在下面处理。
-        raw?.takeIf { false }?.let { app?.deepLinks?.submit(it) }
-
         if (intent?.action == android.content.Intent.ACTION_SEND ||
             intent?.action == android.content.Intent.ACTION_SEND_MULTIPLE
         ) {

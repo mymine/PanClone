@@ -724,7 +724,8 @@ private fun FileRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 12.dp)
+            .padding(vertical = 2.dp)
             .height(60.dp)
             .clip(shape)
             .background(
@@ -732,7 +733,8 @@ private fun FileRow(
                     highlighted -> colors.danger.copy(alpha = 0.18f)
                     selected -> colors.accent.copy(alpha = 0.12f)
                     pressed -> colors.press
-                    else -> Color.Transparent
+                    // 列表行必须有不透明底：否则行间露出页面背景，顶栏/FAB 采样时几乎没有内容可模糊。
+                    else -> colors.cardBackground
                 },
             )
             .then(

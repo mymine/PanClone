@@ -63,16 +63,27 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
 
     LaunchedEffect(Unit) {
         loading = true
-        val result = FileRepository(App.instance.api).list("/", num = 200, order = "name")
-        files = when (result) {
-            is FileRepository.Result.Ok -> result.data.filter {
-                !it.isDirectory && it.name.substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS
-            }
-            is FileRepository.Result.Err -> {
-                error = result.message
-                emptyList()
+        error = ""
+        files = emptyList()
+        val repo = FileRepository(App.instance.api)
+        val found = mutableListOf<PanFile>()
+        val queue = ArrayDeque(listOf("/"))
+        val visited = mutableSetOf("/")
+        // 逐层扫描（最多 200 个目录），音频通常散在多个文件夹里，只扫根目录会得到空列表。
+        while (queue.isNotEmpty() && visited.size < 200) {
+            val dir = queue.removeFirst()
+            when (val result = repo.list(dir, num = 200, order = "name")) {
+                is FileRepository.Result.Ok -> result.data.forEach { item ->
+                    if (item.isDirectory) {
+                        if (visited.add(item.path) && !item.path.startsWith("/.Trash")) queue.addLast(item.path)
+                    } else if (item.name.substringAfterLast('.', "").lowercase() in AUDIO_EXTENSIONS) {
+                        found += item
+                    }
+                }
+                is FileRepository.Result.Err -> if (dir == "/") error = result.message
             }
         }
+        files = found.sortedBy { it.name.lowercase() }
         loading = false
     }
 
@@ -81,8 +92,8 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
             Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)) {
                 Text("音乐", color = colors.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    if (files.isEmpty()) "网盘根目录的音频会显示在这里"
-                    else "网盘根目录 · ${files.size} 首",
+                    if (files.isEmpty()) "扫描网盘目录后在这里显示音频"
+                    else "网盘音频 · ${files.size} 首",
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                 )
