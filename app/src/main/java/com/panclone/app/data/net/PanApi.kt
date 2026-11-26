@@ -388,6 +388,13 @@ class PanApi(private val cookieProvider: () -> String) {
      * 会员信息（网页版抓包版）：/rest/2.0/membership/user?method=query
      * current_product_v2=当前会员；previous_product=已过期会员（含 expired_time）。
      */
+    /** membership 接口在 HTTP/2 下会返回空响应，强制 HTTP/1.1（实测 curl/urllib 均正常） */
+    private val http11Client: OkHttpClient by lazy {
+        client.newBuilder()
+            .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+            .build()
+    }
+
     suspend fun vipQuery(): VipQueryResponse {
         val text = runCatching {
             val u = "$BASE/rest/2.0/membership/user".toHttpUrl().newBuilder().apply {
@@ -396,11 +403,12 @@ class PanApi(private val cookieProvider: () -> String) {
                 addQueryParameter("app_id", APP_ID)
                 addQueryParameter("web", "1")
             }.build().toString()
-            client.newCall(
+            http11Client.newCall(
                 Request.Builder().url(u)
                     .header("User-Agent", UA_WEB)
+                    .header("Accept", "application/json, text/plain, */*")
                     .header("Cookie", auth())
-                    .post("method=query".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+                    .get()
                     .build()
             ).execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
