@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -53,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +93,8 @@ import com.panclone.app.util.formatTime
 fun FilesScreen(
     onOpenFile: (PanFile) -> Unit,
     onLogout: () -> Unit,
+    onFabVisibility: (Boolean) -> Unit = {},
+    pageBackdrop: com.kyant.backdrop.Backdrop? = null,
 ) {
     val vm: FilesViewModel = viewModel()
     val state by vm.state.collectAsState()
@@ -106,6 +111,24 @@ fun FilesScreen(
     // 列表内容的独立捕获层：顶栏与 FAB 采样它做真模糊（覆盖层在捕获框之外，无自引用）
     val listBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
 
+    // FAB 滚动显隐：上滑（看新内容）显示、下滑隐藏、静止保持当前状态
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    var lastScrollPos by remember { mutableStateOf(0L) }
+    LaunchedEffect(state.viewMode) {
+        lastScrollPos = 0L
+        snapshotFlow {
+            val st = if (state.viewMode == ViewMode.LIST) listState else gridState
+            st.firstVisibleItemIndex * 1_000_000L + st.firstVisibleItemScrollOffset
+        }.collect { pos ->
+            if (lastScrollPos > 0) {
+                if (pos > lastScrollPos + 40) onFabVisibility(true)
+                else if (pos < lastScrollPos - 40) onFabVisibility(false)
+            }
+            lastScrollPos = pos
+        }
+    }
+
     LaunchedEffect(state.message) {
         if (state.message.isNotBlank()) {
             Toast.makeText(ctx, state.message, Toast.LENGTH_SHORT).show()
@@ -113,9 +136,13 @@ fun FilesScreen(
         }
     }
 
-    // 每完成一个上传任务就刷新当前目录，及时显示新文件
+    // 每完成一个上传任务就刷新当前目录（跳过 collect 首值，避免预览返回时误刷新）
     LaunchedEffect(Unit) {
-        com.panclone.app.App.instance.transfers.uploadsChanged.collect { vm.refresh() }
+        var lastSeen = -1
+        com.panclone.app.App.instance.transfers.uploadsChanged.collect { n ->
+            if (lastSeen >= 0 && n != lastSeen) vm.refresh()
+            lastSeen = n
+        }
     }
 
     // 返回（PanNative 逻辑）：键盘开着→系统收起；多选→取消；搜索→退出；子目录→上级
@@ -150,7 +177,7 @@ fun FilesScreen(
                 state.empty -> Box(Modifier.fillMaxSize()) {
                     EmptyView(state.searching, state.keyword)
                 }
-                state.viewMode == ViewMode.LIST -> LazyColumn(Modifier.fillMaxSize()) {
+                state.viewMode == ViewMode.LIST -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     item { Spacer(Modifier.height(128.dp)) }
                     itemsIndexed(state.items, key = { _, f -> f.fsId }) { i, f ->
                         FileRow(
@@ -173,6 +200,7 @@ fun FilesScreen(
                     item { Spacer(Modifier.height(160.dp)) }
                 }
                 else -> LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Fixed(4),
                     modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                 ) {
@@ -341,6 +369,7 @@ fun FilesScreen(
                     onShare = { vm.openShare(state.selectedFiles) },
                     onCopy = { vm.openDirPicker(true, state.selectedFiles) },
                     onMove = { vm.openDirPicker(false, state.selectedFiles) },
+                    backdrop = pageBackdrop,
                 )
             }
         }
@@ -648,6 +677,7 @@ private fun SelectToolbar(
     onShare: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
+    backdrop: com.kyant.backdrop.Backdrop? = null,
 ) {
     val colors = LocalAppColors.current
     Column(
@@ -655,10 +685,15 @@ private fun SelectToolbar(
             .padding(horizontal = 12.dp)
             .padding(bottom = 96.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.cardBackground)
-            .padding(vertical = 8.dp),
+            .clip(RoundedCornerShape(20.dp)),
     ) {
+        // 毛玻璃底（实时模糊背后内容；backdrop 未传时退化为实色）
+        if (backdrop != null) {
+            TopFadeBlur(backdrop = backdrop, modifier = Modifier.matchParentSize())
+        } else {
+            Box(Modifier.matchParentSize().background(colors.cardBackground))
+        }
+        Column(Modifier.padding(vertical = 8.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -688,6 +723,7 @@ private fun SelectToolbar(
             BarAction("复制", onClick = onCopy)
             BarAction("移动", onClick = onMove)
             BarAction("删除", danger = true, onClick = onDelete)
+        }
         }
     }
 }

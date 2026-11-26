@@ -1,6 +1,9 @@
 package com.panclone.app.ui.screen.files
 
 import androidx.compose.foundation.background
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +62,28 @@ import com.panclone.app.util.formatSize
 import com.panclone.app.util.formatTime
 
 /**
+ * 统一底部弹层容器（Material3 ModalBottomSheet，开源库 androidx.compose.material3）。
+ * 全部弹窗（文件操作/详情/目录选择/分享）共用，保证风格一致 + 底部滑入动画。
+ */
+@Composable
+fun PanSheet(
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val colors = LocalAppColors.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.cardBackground,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = null,
+        windowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+        content = content,
+    )
+}
+
+/**
  * 现代化文件操作弹层（文件/文件夹通用）：信息区 + 4 列操作网格 + 取消。
  */
 @Composable
@@ -91,14 +116,10 @@ fun FileActionSheet(
         add(Act("删除", Icons.Default.Delete, onDelete, danger = true))
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+    PanSheet(onDismiss) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 14.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(colors.cardBackground)
                     .padding(vertical = 6.dp),
             ) {
                 // 信息区
@@ -192,7 +213,6 @@ fun FileActionSheet(
                 ) {
                     Text("取消", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
                 }
-            }
         }
     }
 }
@@ -205,13 +225,10 @@ fun FileDetailDialog(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalAppColors.current
-    Dialog(onDismissRequest = onDismiss) {
+    PanSheet(onDismiss) {
         Column(
             Modifier
-                .padding(horizontal = 40.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.cardBackground)
                 .padding(20.dp),
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -303,13 +320,10 @@ fun DirPickerDialog(
         loading = false
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    PanSheet(onDismiss) {
         Column(
             Modifier
-                .padding(horizontal = 14.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.cardBackground),
+                .fillMaxWidth(),
         ) {
             // 顶栏
             Row(

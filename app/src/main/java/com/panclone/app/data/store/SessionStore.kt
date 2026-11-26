@@ -36,6 +36,10 @@ class SessionStore(context: Context) {
     private val _loggedIn = MutableStateFlow(cookie.isNotBlank())
     val loggedIn: StateFlow<Boolean> = _loggedIn.asStateFlow()
 
+    private val _avatarUrlFlow = MutableStateFlow("")
+    /** 头像 URL（响应式，供底栏「我的」显示真实头像） */
+    val avatarUrlFlow: StateFlow<String> = _avatarUrlFlow.asStateFlow()
+
     var cookie: String
         get() = secure.getString(KEY_COOKIE, "").orEmpty()
         private set(v) {
@@ -49,7 +53,14 @@ class SessionStore(context: Context) {
 
     var avatarUrl: String
         get() = prefs.getString("avatar_url", "").orEmpty()
-        set(v) = prefs.edit().putString("avatar_url", v).apply()
+        set(v) {
+            prefs.edit().putString("avatar_url", v).apply()
+            _avatarUrlFlow.value = v
+        }
+
+    init {
+        _avatarUrlFlow.value = prefs.getString("avatar_url", "").orEmpty()
+    }
 
     /** uk 用户 id，分享、上传等接口需要 */
     var uk: Long

@@ -5,6 +5,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,11 +55,24 @@ private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW }
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
 
-// 分享合并进文件页长按操作，底栏只留三项
-private val navItems = listOf(
-    NavItem("文件", icon = com.panclone.app.ui.components.IosIcons.Files),
-    NavItem("传输", icon = com.panclone.app.ui.components.IosIcons.Transfer),
-    NavItem("我的", icon = com.panclone.app.ui.components.IosIcons.Mine),
+// 底栏图标：官方百度网盘 App 资源（nor 默认灰版 / pre 选中蓝版）；
+// 「我的」显示登录后的真实头像。
+private fun buildNavItems(avatarUrl: String?) = listOf(
+    NavItem(
+        "文件",
+        iconRes = com.panclone.app.R.drawable.tab_file_nor,
+        iconResSelected = com.panclone.app.R.drawable.tab_file_pre,
+    ),
+    NavItem(
+        "传输",
+        iconRes = com.panclone.app.R.drawable.tab_transfer_nor,
+        iconResSelected = com.panclone.app.R.drawable.tab_transfer_pre,
+    ),
+    NavItem(
+        "我的",
+        iconRes = com.panclone.app.R.drawable.tab_mine_nor,
+        avatarUrl = avatarUrl?.takeIf { it.isNotBlank() },
+    ),
 )
 
 @Composable
@@ -69,6 +87,7 @@ fun AppRoot(
     var current by remember { mutableStateOf<PanFile?>(null) }
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
+    val avatarUrl by session.avatarUrlFlow.collectAsState()
 
     // 预览/播放页：系统返回键逐级返回（回到主界面），而不是退出 App
     BackHandler(enabled = screen == Screen.PLAYER || screen == Screen.PREVIEW) {
@@ -85,6 +104,9 @@ fun AppRoot(
             val stateHolder = rememberSaveableStateHolder()
             val pageBackdrop = rememberLayerBackdrop()
             val filesVm: FilesViewModel = viewModel()
+
+            // FAB 显隐：上滑显示、下滑隐藏、静止保持（由文件页滚动方向驱动）
+            var fabShown by remember { mutableStateOf(false) }
 
             // 上传：系统文件选择器（修复 PendingPicker 回调无人投递导致上传无反应）
             var uploadRemoteDir by remember { mutableStateOf("/") }
@@ -109,6 +131,8 @@ fun AppRoot(
                         stateHolder.SaveableStateProvider(tab) {
                             when (tab) {
                                 0 -> FilesScreen(
+                                    pageBackdrop = pageBackdrop,
+                                    onFabVisibility = { show -> fabShown = show },
                                     onOpenFile = { file ->
                                         val ext = file.name.substringAfterLast('.', "").lowercase()
                                         when {
@@ -128,7 +152,11 @@ fun AppRoot(
                     // 文件页悬浮圆按钮：捕获层之外采样 pageBackdrop，与底栏同款真模糊
                     if (tab == 0) {
                         val filesState by filesVm.state.collectAsState()
-                        if (!filesState.selectMode) {
+                        AnimatedVisibility(
+                            visible = !filesState.selectMode && fabShown,
+                            enter = fadeIn() + scaleIn(initialScale = 0.85f),
+                            exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                        ) {
                             FloatingActionFab(
                                 backdrop = pageBackdrop,
                                 onUpload = {
@@ -144,7 +172,7 @@ fun AppRoot(
                     }
 
                     LiquidGlassTabBar(
-                        items = navItems,
+                        items = buildNavItems(avatarUrl),
                         selectedIndex = tab,
                         backdrop = pageBackdrop,
                         onSelected = { tab = it },

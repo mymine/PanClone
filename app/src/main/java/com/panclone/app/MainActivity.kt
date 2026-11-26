@@ -27,6 +27,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var themeMode by remember { mutableStateOf(session.themeMode) }
+            // 夜间模式：系统状态栏/导航栏图标用浅色（否则深底上看不清）
+            androidx.compose.runtime.LaunchedEffect(themeMode) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = themeMode != com.panclone.app.data.model.ThemeMode.DARK
+                controller.isAppearanceLightNavigationBars = themeMode != com.panclone.app.data.model.ThemeMode.DARK
+            }
             AppTheme(themeMode = themeMode) {
                 AppRoot(
                     themeMode = themeMode,

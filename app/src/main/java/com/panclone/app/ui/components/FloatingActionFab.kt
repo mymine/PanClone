@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.panclone.app.ui.theme.LocalAppColors
 
@@ -98,12 +99,13 @@ fun FloatingActionFab(
                     shape = { CircleShape },
                     effects = {
                         vibrancy()
-                        blur(20.dp.toPx())
+                        blur(8.dp.toPx())
+                        lens(24.dp.toPx(), 24.dp.toPx())
                     },
                     onDrawSurface = {
                         drawRect(
-                            if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.68f)
-                            else Color(0xFFFFFFFF).copy(alpha = 0.72f)
+                            if (colors.isDark) Color(0xFF2C2C2E).copy(alpha = 0.55f)
+                            else Color(0xFFFFFFFF).copy(alpha = 0.55f)
                         )
                     },
                 )

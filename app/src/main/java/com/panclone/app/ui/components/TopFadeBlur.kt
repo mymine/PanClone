@@ -23,8 +23,9 @@ fun TopFadeBlur(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalAppColors.current
+    val isDark = colors.isDark
     val container =
-        if (colors.isDark) Color(0xFF121212).copy(alpha = 0.55f)
+        if (isDark) Color(0xFF121212).copy(alpha = 0.55f)
         else Color(0xFFFAFAFA).copy(alpha = 0.55f)
 
     Box(
@@ -35,7 +36,8 @@ fun TopFadeBlur(
                 effects = {
                     vibrancy()
                     blur(8.dp.toPx())
-                    lens(24.dp.toPx(), 24.dp.toPx())
+                    // 夜间模式 lens 边缘折射会在四周出现「白条」，深色主题下移除
+                    if (!isDark) lens(24.dp.toPx(), 24.dp.toPx())
                 },
                 onDrawSurface = { drawRect(container) },
             ),

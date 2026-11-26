@@ -7,6 +7,7 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -88,6 +90,10 @@ data class NavItem(
     val label: String,
     val icon: ImageVector? = null,
     @androidx.annotation.DrawableRes val iconRes: Int? = null,
+    /** 选中态图标（官方蓝色版本，不加 tint 保留原色） */
+    @androidx.annotation.DrawableRes val iconResSelected: Int? = null,
+    /** 非空时该 tab 显示真实头像（如「我的」） */
+    val avatarUrl: String? = null,
 )
 
 /**
@@ -387,6 +393,28 @@ private fun RowScope.LiquidTabItem(
         ) {
             val mod = Modifier.fillMaxSize()
             when {
+                // 真实头像（「我的」）：选中时加蓝色描边
+                item.avatarUrl != null -> {
+                    coil3.compose.AsyncImage(
+                        model = item.avatarUrl,
+                        contentDescription = item.label,
+                        modifier = mod
+                            .clip(CircleShape)
+                            .then(
+                                if (selected) Modifier.border(
+                                    2.dp,
+                                    Color(0xFF0088FF),
+                                    CircleShape,
+                                ) else Modifier
+                            ),
+                    )
+                }
+                // 选中：官方蓝色图标（保留原色不 tint）
+                selected && item.iconResSelected != null -> Icon(
+                    painter = androidx.compose.ui.res.painterResource(item.iconResSelected),
+                    contentDescription = item.label,
+                    modifier = mod,
+                )
                 item.iconRes != null -> Icon(
                     painter = androidx.compose.ui.res.painterResource(item.iconRes),
                     contentDescription = item.label,

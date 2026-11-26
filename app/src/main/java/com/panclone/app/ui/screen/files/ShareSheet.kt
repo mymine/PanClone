@@ -81,13 +81,10 @@ fun ShareDialog(
         Toast.makeText(ctx, tip, Toast.LENGTH_SHORT).show()
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    PanSheet(onDismiss) {
         Column(
             Modifier
-                .padding(horizontal = 32.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(colors.cardBackground)
                 .padding(horizontal = 22.dp, vertical = 22.dp),
         ) {
             val isEdit = state.done && editing

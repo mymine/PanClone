@@ -87,14 +87,8 @@ fun SettingsScreen(
     Column(
         Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 120.dp),
     ) {
-        // 大标题（iOS 风格）
-        Text(
-            "我的",
-            fontSize = 34.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.textPrimary,
-            modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 12.dp),
-        )
+        // 「我的」标题已按需求移除，保留原布局间距
+        Spacer(Modifier.height(58.dp))
 
         // 账号卡片
         Row(
