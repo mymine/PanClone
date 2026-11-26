@@ -1,7 +1,7 @@
 package com.panclone.app.player
 
 import android.content.Intent
-import android.media.AudioAttributes
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -35,8 +35,8 @@ class AudioPlaybackService : MediaSessionService() {
             // 音频焦点：被别的软件打断时自动暂停，焦点恢复后自动继续
             setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
                 true,  // handleAudioFocus
             )

@@ -29,8 +29,6 @@ import kotlinx.coroutines.launch
  * 不做上滑展开；迷你条点击才进入播放页。
  */
 @Composable
-fun AudioMiniCollapseTarget()
-
 fun AudioPlayerHost(
     onDismiss: () -> Unit,
     collapsedTopDp: Dp = 0.dp,
