@@ -531,27 +531,40 @@ class PanApi(private val cookieProvider: () -> String) {
 
     private val PASSPORT = "https://passport.baidu.com"
 
+    /** passport 与 gettemplatevariable 在 HTTP/2 下返回空 body，强制 HTTP/1.1（实测）。
+     *  与 vipQuery 的 http11Client 同理：Python/urllib 走 HTTP/1.1 正常，OkHttp 默认 HTTP/2 会空。 */
+    private val http11ClientAuth: OkHttpClient by lazy {
+        client.newBuilder().protocols(listOf(okhttp3.Protocol.HTTP_1_1)).build()
+    }
+
     /** 取完整模板变量（bdstoken + token），token 用于 passport 强制验证。
      *  用正则提取（与 bdstoken() 同源）：token 内含 \/ 等转义，整包序列化解析在真机上会失败返回空。 */
     suspend fun templateVariables(): TemplateVariables {
+        // 必须与已验证可用的 bdstoken() 用完全相同的请求方式：
+        // fields=["bdstoken","token","uk"] + UA_WEB + Cookie + Referer。
+        // 之前多加 X-Requested-With/channel/dp-logid 会让该接口返回空 body。
         val text = runCatching {
             val u = "$BASE/api/gettemplatevariable".toHttpUrl().newBuilder().apply {
-                addQueryParameter("app_id", APP_ID)
+                addQueryParameter("fields", "[\"bdstoken\",\"token\",\"uk\"]")
                 addQueryParameter("clienttype", "0")
-                addQueryParameter("channel", "chunlei")
+                addQueryParameter("app_id", APP_ID)
                 addQueryParameter("web", "1")
-                addQueryParameter("dp-logid", "${System.currentTimeMillis()}${(1..8).map { ('a'..'z').random() }.joinToString("")}")
-                addQueryParameter("fields", "[\"bdstoken\",\"token\",\"uk\",\"isdocuser\",\"servertime\"]")
             }.build().toString()
-            client.newCall(
+            http11ClientAuth.newCall(
                 Request.Builder().url(u)
                     .header("User-Agent", UA_WEB)
                     .header("Cookie", auth())
                     .header("Referer", "$BASE/disk/home")
-                    .header("X-Requested-With", "XMLHttpRequest")
                     .get().build()
-            ).execute().use { it.body?.string().orEmpty() }
-        }.getOrDefault("")
+            ).execute().use { resp ->
+                val b = resp.body?.string().orEmpty()
+                android.util.Log.i("PanApi", "gettemplatevariable code=${resp.code} len=${b.length} body=${b.take(300)}")
+                b
+            }
+        }.getOrElse { e ->
+            android.util.Log.w("PanApi", "gettemplatevariable EXCEPTION: ${e.javaClass.simpleName} ${e.message}")
+            ""
+        }
         val bdstoken = pickString(text, "bdstoken")
         var token = pickString(text, "token")
         if (token.isBlank()) token = mainPageToken()
@@ -612,7 +625,7 @@ class PanApi(private val cookieProvider: () -> String) {
             val builder = url.toHttpUrl().newBuilder()
             params.forEach { (k, v) -> builder.addQueryParameter(k, v) }
             val raw = runCatching {
-                client.newCall(
+                http11ClientAuth.newCall(
                     Request.Builder().url(builder.build().toString())
                         .header("User-Agent", UA_WEB)
                         .header("Cookie", auth())
@@ -697,12 +710,17 @@ class PanApi(private val cookieProvider: () -> String) {
         return parse<SimpleResponse>(text) ?: SimpleResponse(errno = -1, showMsg = "验证写入失败")
     }
 
-    /** 去掉 jsonp 包装 callback(...) 得到纯 JSON。 */
+    /** passport 返回单引号 JSONP + JS 表达式（如 '195****' || ''），清洗成标准 JSON。 */
     private fun cleanJsonp(text: String): String {
-        val t = text.trim()
+        var t = text.trim()
         val start = t.indexOf('(')
         val end = t.lastIndexOf(')')
-        return if (start >= 0 && end > start) t.substring(start + 1, end) else t
+        if (start >= 0 && end > start) t = t.substring(start + 1, end)
+        // 'x' || 'y' -> 'x'，避免留下多余引号
+        t = Regex("'([^']*)'\\s*\\|\\|\\s*'[^']*'").replace(t, "'$1'")
+        t = Regex("\"([^\"]*)\"\\s*\\|\\|\\s*\"[^\"]*\"").replace(t, "\"$1\"")
+        t = t.replace('\'', '"').replace("\\/", "/")
+        return t
     }
 
     /** RSA 公钥加密（PKCS1 v1.5，base64 输出），用于短信验证码。 */
