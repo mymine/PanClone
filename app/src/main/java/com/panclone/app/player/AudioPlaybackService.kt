@@ -83,7 +83,7 @@ class AudioPlaybackService : MediaSessionService() {
         setMediaNotificationProvider(provider)
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -93,7 +93,8 @@ class AudioPlaybackService : MediaSessionService() {
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener(focusListener)
             .build()
-        audioManager.requestAudioFocus(focusRequest)
+        focusRequest = req
+        audioManager.requestAudioFocus(req)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
