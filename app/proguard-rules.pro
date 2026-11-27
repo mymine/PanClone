@@ -9,3 +9,13 @@
 # kotlinx.serialization 生成代码依赖序列化注解和模型成员。
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault,Signature,InnerClasses,EnclosingMethod
 -keep @kotlinx.serialization.Serializable class com.panclone.app.** { *; }
+
+# Release 移除所有 android.util.Log 调用（诊断/探测/日志统一失效，源码无需改动）。
+-assumenosideeffects class android.util.Log {
+    public static *** v(...);
+    public static *** d(...);
+    public static *** i(...);
+    public static *** w(...);
+    public static *** e(...);
+    public static *** wtf(...);
+}

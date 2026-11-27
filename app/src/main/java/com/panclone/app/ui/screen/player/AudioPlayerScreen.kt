@@ -1,6 +1,7 @@
 package com.panclone.app.ui.screen.player
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -84,7 +87,9 @@ fun AudioPlayerScreen(
 ) {
     val playback by AudioPlaybackManager.state.collectAsState()
     val artwork by AudioPlaybackManager.artwork.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var showQueue by remember { mutableStateOf(false) }
+    val queueListState = rememberLazyListState()
     var showSleep by remember { mutableStateOf(false) }
     val sleepAt by AudioPlaybackManager.sleepAt.collectAsState()
     var dragging by remember { mutableStateOf(false) }
@@ -112,6 +117,31 @@ fun AudioPlayerScreen(
     val progress = if (duration > 0) playback.positionMs.toFloat() / duration else 0f
     LaunchedEffect(progress, dragging) {
         if (!dragging) sliderValue = progress
+    }
+
+    // 展开播放列表时直接定位到当前播放曲（瞬时跳转，不做动画滑动）。
+    // 等 LazyColumn 测量出条目后再跳，避免 sheet 进入动画期间 scrollToItem 被布局冲掉。
+    LaunchedEffect(showQueue, currentId) {
+        if (!showQueue) return@LaunchedEffect
+        val idx = queue.indexOfFirst { it.fsId == currentId }
+        if (idx >= 0) {
+            snapshotFlow { queueListState.layoutInfo.totalItemsCount }
+                .first { it > idx }
+            queueListState.scrollToItem(idx)
+        }
+    }
+
+    // 播放列表展开时：静止不联网；用户真正滑动才拉可见行里缺封面的。
+    LaunchedEffect(showQueue, queue) {
+        if (!showQueue) return@LaunchedEffect
+        snapshotFlow {
+            queueListState.isScrollInProgress to queueListState.layoutInfo.visibleItemsInfo.map { it.index }
+        }.collect { (scrolling, indexes) ->
+            if (!scrolling) return@collect
+            indexes.forEach { i ->
+                queue.getOrNull(i)?.let { AudioPlaybackManager.prefetchArtwork(it) }
+            }
+        }
     }
 
     // 无手势收回：只通过返回按钮退出；保留完整播放页内容与功能。
@@ -382,10 +412,18 @@ fun AudioPlayerScreen(
                             .weight(1f, fill = false)
                             .navigationBarsPadding()
                             .padding(horizontal = 12.dp),
+                        state = queueListState,
                     ) {
                         itemsIndexed(queue, key = { _, item -> item.fsId }) { queueIndex, item ->
                             val selected = item.fsId == playback.mediaId
-                            val itemCover: Any? = artwork[item.fsId] ?: thumbUrlOf(item)
+                            // 和音乐页一致：内存 → 磁盘缓存 → 无占位
+                            val diskCover = remember(item.fsId) {
+                                runCatching {
+                                    com.panclone.app.data.CacheStore.artworkFile(context, item.fsId)
+                                        .takeIf { it.exists() }?.readBytes()
+                                }.getOrNull()
+                            }
+                            val itemCover: Any? = artwork[item.fsId] ?: diskCover ?: thumbUrlOf(item)
                             Row(
                                 Modifier
                                     .fillMaxWidth()
