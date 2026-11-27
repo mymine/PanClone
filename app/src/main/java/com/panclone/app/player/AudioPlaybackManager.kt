@@ -239,12 +239,8 @@ object AudioPlaybackManager {
                 ?: 0
             player.setMediaItems(items, localIdx, keepPos)
             if (playNow && !alreadyPlaying) player.play()
-            scope.launch(Dispatchers.IO) {
-                items.forEachIndexed { i, _ ->
-                    val f = allFiles.getOrNull(winStart + i) ?: return@forEachIndexed
-                    urls[f.fsId]?.let { ensureArtwork(f, it) }
-                }
-            }
+            // 只拉正在播放这一首的封面；窗口内其他曲目不预取，避免无谓流量。
+            urls[target.fsId]?.let { url -> scope.launch(Dispatchers.IO) { ensureArtwork(target, url) } }
             _state.value = _state.value.copy(
                 hasMedia = true,
                 loadingQueue = false,

@@ -78,15 +78,17 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
-    // 滑动经过的行：没有封面的随手触发单首获取，结果进磁盘缓存。
-    // key 带 files：列表从缓存换成真实数据后重启 collect，闭包里的 files 保持新鲜。
+    // 只在用户真正滑动时才按需拉取可见行封面：
+    // 静止进入列表（包含首次测量发射）一封都不拉，避免一进列表就跑流量。
     LaunchedEffect(files, listState) {
-        snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index } }
-            .collect { indexes ->
-                indexes.forEach { i ->
-                    files.getOrNull(i)?.let { AudioPlaybackManager.prefetchArtwork(it) }
-                }
+        snapshotFlow {
+            listState.isScrollInProgress to listState.layoutInfo.visibleItemsInfo.map { it.index }
+        }.collect { (scrolling, indexes) ->
+            if (!scrolling) return@collect
+            indexes.forEach { i ->
+                files.getOrNull(i)?.let { AudioPlaybackManager.prefetchArtwork(it) }
             }
+        }
     }
 
     // 触发一次“加载/重扫”：0=启动，>0=下拉刷新次数。
