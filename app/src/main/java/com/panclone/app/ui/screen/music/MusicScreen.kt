@@ -78,11 +78,6 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
-    // 打开列表即后台预取缺的封面（已有磁盘缓存的自动跳过）。
-    LaunchedEffect(files) {
-        if (files.isNotEmpty()) AudioPlaybackManager.startArtworkPrefetch(files, batch = 20)
-    }
-
     // 滑动经过的行：没有封面的随手触发单首获取，结果进磁盘缓存。
     // key 带 files：列表从缓存换成真实数据后重启 collect，闭包里的 files 保持新鲜。
     LaunchedEffect(files, listState) {
