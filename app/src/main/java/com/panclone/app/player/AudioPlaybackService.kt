@@ -2,9 +2,9 @@ package com.panclone.app.player
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioManager
 import android.media.AudioFocusRequest
-import androidx.media3.common.AudioAttributes
+import android.media.AudioManager
+import android.media.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -12,12 +12,20 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.panclone.app.R
 
-/** Media3 原生后台播放服务：音频焦点、锁屏/通知控制和前台服务生命周期交给 MediaSession。 */
+/**
+ * Media3 后台播放服务。
+ *
+ * 音频焦点手动管理：其他应用/通知/铃声抢焦点时暂停，焦点归还后自动恢复。
+ * willPauseWhenDucked=true 让"通知铃声(MAY_DUCK)"这类也真正暂停，而不是只压低音量。
+ */
 class AudioPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var audioManager: AudioManager
-    /** 是否因音频焦点丢失而暂停（区别于用户手动暂停）：仅此种情况在焦点恢复时自动续播。 */
+    private var focusRequest: AudioFocusRequest? = null
+
+    /** 是否因焦点丢失而暂停（区别于用户手动暂停）：仅此种情况在焦点归还时自动续播。 */
     @Volatile private var pausedByFocusLoss = false
+
     private val focusListener = object : AudioManager.OnAudioFocusChangeListener {
         override fun onAudioFocusChange(focusChange: Int) {
             val player = session?.player ?: return
@@ -29,11 +37,13 @@ class AudioPlaybackService : MediaSessionService() {
                         player.play()
                     }
                 }
+                AudioManager.AUDIOFOCUS_LOSS,
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
-                AudioManager.AUDIOFOCUS_LOSS -> {
-                    if (player.isPlaying) pausedByFocusLoss = true
-                    player.pause()
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    if (player.isPlaying) {
+                        pausedByFocusLoss = true
+                        player.pause()
+                    }
                 }
             }
         }
@@ -54,17 +64,16 @@ class AudioPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        // handleAudioFocus=false：焦点由本类手动管理，避免与 AudioFocusRequest 双重处理。
         val player = ExoPlayer.Builder(this).build().apply {
             setWakeMode(C.WAKE_MODE_NETWORK)
-            // 播完自动排下一首；队列走完停在最后一首。
             repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
-            // 音频焦点：被别的软件打断时自动暂停，焦点恢复后自动继续
             setAudioAttributes(
                 androidx.media3.common.AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
-                false,  // 手动管理音频焦点，避免与 AudioFocusRequest 冲突
+                false,
             )
         }
         session = MediaSession.Builder(this, player).build()
@@ -72,12 +81,15 @@ class AudioPlaybackService : MediaSessionService() {
             setSmallIcon(R.drawable.ic_notification)
         }
         setMediaNotificationProvider(provider)
+
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build())
+        focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
             .setWillPauseWhenDucked(true)
             .setOnAudioFocusChangeListener(focusListener)
             .build()
@@ -92,6 +104,7 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        focusRequest?.let { runCatching { audioManager.abandonAudioFocusRequest(it) } }
         session?.run {
             player.release()
             release()
