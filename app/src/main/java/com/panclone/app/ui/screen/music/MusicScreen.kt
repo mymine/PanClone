@@ -84,7 +84,8 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
     }
 
     // 滑动经过的行：没有封面的随手触发单首获取，结果进磁盘缓存。
-    LaunchedEffect(listState) {
+    // key 带 files：列表从缓存换成真实数据后重启 collect，闭包里的 files 保持新鲜。
+    LaunchedEffect(files, listState) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index } }
             .collect { indexes ->
                 indexes.forEach { i ->

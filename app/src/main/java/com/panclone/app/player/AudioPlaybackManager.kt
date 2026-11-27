@@ -365,8 +365,7 @@ object AudioPlaybackManager {
             var i = 0
             while (i < todo.size && isActive) {
                 if (remaining == 0) {
-                    if (!firstPermitConsumed) { firstPermitConsumed = true; onAdvance.acquire() }
-                    else onAdvance.acquire() // 首批用完后：每切一首歌放行下一首
+                    onAdvance.acquire() // 首批用完后：每切一首歌放行下一首
                 } else {
                     remaining--
                 }
@@ -389,15 +388,20 @@ object AudioPlaybackManager {
         }
     }
 
-    /** 播放切到下一曲时补一个预取许可（Semaphore 至少 1 permit，首个 permit 作废不用）。 */
-    private val onAdvance = Semaphore(1)
-    private var firstPermitConsumed = false
+    /**
+     * 播放切到下一曲时补一个预取许可。
+     * 用 java.util.concurrent.Semaphore：release 超过初始 permits 不抛异常（kotlinx 会抛），
+     * 多余许可自然累积，预取循环按需消费，天然适配"循环没跑时也切歌"的场景。
+     */
+    private val onAdvance = java.util.concurrent.Semaphore(0)
     private fun grantPrefetch() { onAdvance.release() }
 
     /** 单首按需获取（列表滑到哪拉到哪）：已有内存/磁盘缓存则跳过，结果写磁盘。 */
     fun prefetchArtwork(file: PanFile) {
         if (_artwork.value[file.fsId] != null || artworkFile(file.fsId).exists()) return
         if (onDemandInFlight.contains(file.fsId)) return
+        // 快速滑动时限制同时进行的按需获取数，避免直链请求轰炸
+        if (onDemandInFlight.size >= 3) return
         onDemandInFlight.add(file.fsId)
         scope.launch(Dispatchers.IO) {
             try {
