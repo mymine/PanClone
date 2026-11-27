@@ -1,128 +1,135 @@
 # PanClone
 
-一个面向 Android 12 及以上设备的第三方网盘客户端实验项目，使用 Kotlin 与 Jetpack Compose 编写。项目重点验证文件浏览、上传下载、分享、图片/音视频预览，以及基于实时背景采样的悬浮玻璃界面。
+一个面向 Android 12 及以上设备的第三方网盘客户端实验项目，使用 Kotlin + Jetpack Compose + Material 3 编写。项目以“本地只写代码、构建与发布全部交给 GitHub Actions”为工作方式，重点复刻文件浏览、分享、回收站、图片预览和音视频播放，并研究百度网盘网页端真实接口与风控验证码链路。
 
 > **非官方项目。** 本项目与百度、百度网盘及其关联公司没有隶属、合作、授权、审核或背书关系。
 
 ## 当前能力
 
-- 网盘 Cookie 登录与加密保存
-- 文件夹列表/平铺浏览、搜索、排序和多选操作
-- 新建、重命名、复制、移动、删除、分享与目录定位
-- 上传与下载任务管理
-- 图片左右翻页、缩放、长按下载
-- Media3 音频预览、上一曲/下一曲、可收起播放列表
-- Media3 视频在线播放、进度记忆与倍速播放
-- 浅色、深色和跟随系统主题
-- 文件页悬浮顶栏、底栏及操作条的实时背景模糊
+- 网盘 Cookie 登录（WebView 登录 / 用户信息提取）与加密保存
+- 文件列表 / 平铺浏览、搜索、排序、多选操作
+- 新建文件夹、重命名、复制、移动、删除、分享与“所在位置”定位
+- 应用内文件上传 / 下载队列；第三方应用 `ACTION_SEND` 文件分享上传
+- 图片左右翻页、缩放、缩略图优先预览、下载 / 分享 / 删除 / 复制 / 移动 / 重命名 / 详情
+- 音乐页（网盘音频分类列表）、后台音频播放、迷你播放器、全屏播放页、播放列表
+- 专辑封面磁盘缓存：音乐页与播放列表滑动时按需拉取、已缓存秒显、无封面负缓存
+- Media3 视频在线播放、进度记忆、倍速、画中画
+- 回收站：列表、还原、彻底删除、清空、验证码流程
+- 分享记录：列表、取消分享、复制链接与提取码
+- 浅色 / 深色 / 跟随系统主题、实时背景模糊玻璃 UI
+
+## 工作方式
+
+- 本地：**只写代码，不构建、不签名**。
+- 构建 / 发布：推送 `main` 触发 GitHub Actions；同一个 tree 只推送一次，避免重复 CI。
+- 推送：使用项目内的 `push.py` 通过 GitHub Git Data API 创建 blob / tree / commit 并更新 `main`，不使用不稳定的 github.com 直连。
+- 目录：`调研/`、`签名/`、`测试/`、`备份/` 以及 `push.py`、各种计划 / 结论文件会被 `push.py` 跳过，不进入仓库。
 
 ## 技术与组件
 
 | 用途 | 实现 |
 |---|---|
 | 语言与 UI | Kotlin 2.4.20、Jetpack Compose、Material 3 |
-| Android 构建 | AGP 9.5.2、Gradle 9.9.2、JDK 21、compileSdk 37.2 |
-| 状态管理 | AndroidX Lifecycle ViewModel、StateFlow、Compose state |
-| 实时模糊 | `io.github.kyant0:backdrop:2.0.1` |
-| 玻璃形状 | `io.github.kyant0:shapes:1.2.1` |
-| 图片加载 | Coil Compose 3.6.3、Coil OkHttp |
-| 音视频播放 | AndroidX Media3 ExoPlayer 1.11.1 |
-| 网络 | OkHttp 5.5.1、Kotlinx Serialization |
-| 登录信息存储 | AndroidX Security Crypto、EncryptedSharedPreferences |
-| 异步任务 | Kotlin Coroutines 1.10.2 |
+| Android 构建 | AGP 9.5.2、Gradle 9.9.2、JDK 21、compileSdk 37.2 / minSdk 31 / targetSdk 37 |
+| 状态管理 | AndroidX ViewModel、StateFlow、Compose state |
+| 实时模糊 | `io.github.kyant0:backdrop:2.0.1`、`io.github.kyant0:shapes:1.2.1` |
+| 图片加载 | Coil Compose 3.6.3 + Coil OkHttp |
+| 音视频 | AndroidX Media3 ExoPlayer / Session 1.11.1 |
+| 网络 | OkHttp 5.5.1、Kotlinx Serialization 1.13.0 |
+| 登录信息 | AndroidX Security Crypto（EncryptedSharedPreferences） |
+| 协程 | Kotlin Coroutines 1.10.2 |
+| Release 日志 | R8 `assumenosideeffects` 移除全部 `android.util.Log` 调用 |
 
-第三方组件继续适用其各自的许可证和版权声明；本仓库的 MIT 许可证不会覆盖第三方代码、商标、图片、图标、二进制库或服务端接口。
+第三方组件继续适用其各自许可证；本仓库的 MIT 许可证不覆盖第三方代码、商标、图片、图标、二进制库或服务端接口。
 
-## 关键实现
+## 接口与实现（抓包复刻）
 
-### 文件页与实时模糊
+以下接口来自浏览器网页版抓包与 JS 源码分析，`调研/网页抓包/抓包结论.md` 保存了原始结论。项目在 `data/net/PanApi.kt` 统一封装：浏览器 UA、Referer、Cookie、`clienttype=0`、`app_id=250528`、`web=1` 等通用参数，并用 `kotlinx.serialization` 解析响应。
 
-文件页支持 `LazyColumn` 列表和 `LazyVerticalGrid` 平铺，两种展示方式在排序面板内切换并分别记忆滚动位置。页面内容通过一个 `LayerBackdrop` 统一采样，顶栏、排序面板、悬浮按钮、多选操作条和悬浮底栏只消费该背景层，保证列表与平铺的实时模糊一致。排序面板参考 123 网盘 PanNative 的右上锚定结构，以 Compose 和实时 backdrop 重新实现。
+### 文件列表与搜索
 
-主要代码：
+- 目录列表：`GET /api/list`，参数 `dir/order/desc/page/num/web/clienttype/app_id/channel`。
+- 搜索：`GET /api/search`，参数 `key/dir/recursion/page/num`。搜索结果支持“所在位置”：按文件完整路径逐级加载父目录，超过一页继续分页，找到后无动画直达定位。
 
-- `ui/screen/files/FilesScreen.kt`
-- `ui/screen/files/FilesViewModel.kt`
-- `ui/components/TopFadeBlur.kt`
-- `ui/components/FloatingActionFab.kt`
-- `ui/components/LiquidGlassTabBar.kt`
+### 文件写操作
 
-### 搜索结果定位
+- 新建文件夹：`POST /api/create?a=commit&bdstoken=...&web=1`，`path` 必须是完整新目录路径。
+- 通用文件管理：`POST /api/filemanager`，`opera` 为 `delete/rename/copy/move`，`async=2`、`newVerify=1`、`bdstoken` 缺一不可；`filelist` 为 JSON 数组字符串；提交返回 `taskid` 后轮询 `/share/taskquery` 直到 `task_errno=0`。
+- 分享创建：`POST /share/set`，`fid_list` 为 fs_id 数组，4 位提取码，`schannel=4` 私密链接。
+- 分享编辑：`POST /share/pset`，带 `shareid` 修改有效期与提取码。
+- 取消分享：`POST /share/cancel`，body 字段是 `shareid_list`（JSON 数组字符串）。项目早期误用 `shareIdList`，已按抓包修正。
 
-搜索结果中的单个文件进入多选后可选择“所在位置”。客户端根据文件完整路径直接加载父目录；目录项目超过一页时会继续分页，直到找到目标文件或到达目录末尾。加载完成后使用无动画的直达定位将目标置于可见区域，只把目标文件名标红，不添加背景或边框。
+### 音频分类列表（音乐页）
 
-### 图片预览
+- `GET /api/categorylist?category=2&order=time&desc=1&num=100&page=1`。
+- `category=2` 是音频，一次 100 条，分页 `page++`；早期逐关键词 `/api/search` 的方案已移除。
+- 抓包确认该接口**不返回 `thumbs`**，因此专辑封面不能走服务端缩略图，只能从音频文件内嵌 artwork 读取。
+- 音乐页列表缓存在 `cacheDir/music_index.txt`，只存可重建的索引字段；刷新时回源覆盖。
 
-图片使用 Compose `HorizontalPager`。每张图片按 `fs_id` 独立保存加载状态，并预加载相邻页面；原图加载期间继续显示缩略图，避免切换时闪黑或串图。预览控制项默认隐藏，单击显示，切换图片后自动收起。长按图片会显示复用实时模糊组件实现的下载操作条。
+### 回收站
 
-主要代码：
+- 列表：`GET /api/recycle/list/`。
+- 还原：`POST /api/recycle/restore?channel=chunlei&async=1&bdstoken=...`，body `fidlist=[...]`。
+- 彻底删除：`POST /api/recycle/delete?channel=chunlei&async=1&bdstoken=...`，body `fidlist=[...]`。
+- 清空：`POST /api/recycle/clear?async=1&channel=chunlei&bdstoken=...`，无 `fidlist`。
+- 写操作返回 `errno=132` 时进入风控短信验证流程；回收站图片点击可进入预览，预览底栏为“还原 / 删除”。
 
-- `ui/screen/preview/PreviewScreen.kt`
-- `ui/screen/preview/PreviewViewModel.kt`
+### 分享记录
 
-### 音频与视频
+- 列表：`GET /share/record`，参数 `order=ctime&desc=1&is_batch=1`，不是 `/share/list`。
+- 每条记录包含 `shareId`、`shortlink`、`passwd`、`typicalPath`、`fsIds`、`lastExpireTime`、`vCnt`。
+- 复制链接格式为 `shortlink + " 提取码:" + passwd`，列表行内也显示提取码与到期时间。
 
-音频和视频均使用开源的 AndroidX Media3 ExoPlayer。音频播放列表从当前目录中的音频文件生成，右上角计数按钮可展开播放列表、直接选曲或下滑收起；封面优先读取音频文件内嵌 artwork，并以网盘缩略图和默认图标降级。视频播放器支持进度记忆、播放暂停、倍速和横屏。
+### 风控强制验证（errno=132）
 
-主要代码：
+写操作返回 `errno=132` 时，`SimpleResponse` 携带 `authwidget` 与 `verify_scene`。流程：
 
-- `ui/screen/player/AudioPlayerScreen.kt`
-- `ui/screen/player/PlayerScreen.kt`
-- `ui/screen/player/PlayerViewModel.kt`
+1. `GET /api/gettemplatevariable?fields=["bdstoken","token","uk"]` 取 `result.token`。
+2. `GET https://passport.baidu.com/v2/sapi/authwidgetverify?action=getapi` 查询验证方式，成功标志为字符串 `"110000"`，并取 `ppAuthName`（本项目为 `recyclebin`）。
+3. `action=send&type=mobile&authAction=<ppAuthName>` 发送短信。
+4. `GET /v2/getpublickey` 取 RSA 公钥与 `key`。
+5. 验证码用 RSA PKCS#1 v1.5 公钥加密后，`action=check&type=mobile&authAction=<ppAuthName>&vcode=...&rsakey=...` 提交。
+6. `GET /api/report/user?action=sapi_auth` 写入会话。
+7. 重试原写操作。
 
+实现要点：passport 的 `errno` 是字符串 `"110000"` / `"0"`，`VerifyApiResponse` / `VerifyActionResponse` 用自定义 `StringIntSerializer` 兼容字符串与数字；JSONP 响应用 `cleanJsonp()` 去壳，`isLenient=true` 容忍单引号。
 
-### APK 安装
+### 上传与下载直链
 
-下载完成的 APK 通过 `FileProvider` 生成只读 URI，显式授予系统安装器读取权限，并在 Android 8 及以上检查“安装未知应用”授权。Release 使用递增的 `versionCode`，可作为上一版本的更新安装。
+- 上传：网页三步链 `/api/precreate` → `d.pcs.baidu.com/rest/2.0/pcs/superfile2`（4MB 分片 multipart）→ `/api/create` 落盘；秒传命中 `return_type=2` 直接完成。
+- 下载：`d.pcs.baidu.com/rest/2.0/pcs/file?method=locatedownload` 取带签名 CDN 直链，下载器支持分块并发。
 
+## 专辑封面：省流量实现
 
-### 上传（应用内管理器）
+`ArtworkFetcher.kt` + `AudioPlaybackManager.kt` 实现“只读文件头、本地解析、缓存复用”：
 
-上传不再调用系统文件选择器。`LocalFilePickerScreen` 提供应用内浏览、多选文件与文件夹选择；文件夹上传会先按相对路径创建云端目录，再逐文件加入上传队列（`UploadCoordinator`）。第三方应用通过 `ACTION_SEND` / `ACTION_SEND_MULTIPLE` 分享的文件，会先弹出目录选择，再进入同一上传链路。
+- `locatedownload` 取直链后，用 `Range: bytes=0-262143` 只拉前 256KB；若 ID3 标签更大，再用 512KB 兜底。
+- 本地解析 ID3v2 `APIC` 帧（v2.3 / v2.4、UTF-16 描述）与 FLAC `PICTURE` 块，不下载整首音频。
+- 封面压缩到最大边 320px 的 JPEG，写入 `cacheDir/audio_artwork/<fsId>.img`；再次打开直接读磁盘，不联网。
+- 音乐页与播放页列表：静止进入不联网；只有用户真正滑动时才对可见行中“无内存缓存、无磁盘缓存、且无负缓存标记”的曲目按需拉取，并发上限 50。
+- 确认无内嵌封面的曲目写 `<fsId>.nocover` 负缓存标记，之后滑过也不再重复拉取。
+- 播放时只拉当前曲的封面；`cachedArtwork()` 内存优先、磁盘兜底并写回稳定引用，避免 Coil 重新解码造成闪烁。
+- 播放页列表与底栏音乐页共享同一套缓存 / 滑动拉取逻辑；展开列表时直接定位当前播放曲。
 
-### 音乐页
+## 主要页面与代码
 
-底栏新增独立的「音乐」入口，图标为自绘线性音符。进入后直接列出网盘根目录下的音频文件，点击即用同一套 MediaSession 播放，与全屏播放器、迷你播放器共享播放状态。
+- 根导航：`ui/AppRoot.kt`（`Screen` 分支：登录、主界面、视频、图片预览、音频播放页、本地选择、回收站、分享记录）
+- 文件页：`ui/screen/files/FilesScreen.kt`、`FilesViewModel.kt`
+- 音乐页：`ui/screen/music/MusicScreen.kt`
+- 播放器：`ui/screen/player/AudioPlayerScreen.kt`、`PlayerScreen.kt`（视频）、`player/AudioPlaybackManager.kt`、`player/AudioPlaybackService.kt`
+- 图片预览：`ui/screen/preview/PreviewScreen.kt`
+- 回收站：`ui/screen/recycle/RecycleBinScreen.kt`
+- 分享记录：`ui/screen/myshare/MyShareScreen.kt`
+- 网络与数据：`data/net/PanApi.kt`、`data/repo/FileRepository.kt`、`data/model/Models.kt`
+- 缓存：`data/CacheStore.kt`（音频索引、封面、直链窗口、上传中转）
 
-### 播放器行为
+## 已移除 / 未启用
 
-- 播放队列在开始时即补齐当前曲之后的曲目，通知栏与迷你播放器始终具备上一曲/下一曲。
-- 点击列表任意一首会在播放器队列中跳转；未取链的曲目会先取链再播放。
-- 播放视频时自动停止音频并隐藏迷你播放器。
-- 迷你播放器支持左右跟手滑动移除（同时停止前台服务）与上拉跟手展开完整播放器。
-- 播放中每秒刷新进度，暂停后降频轮询以降低耗电。
-
-### 视频画中画
-
-播放中按 Home 离开任务时由系统自动进入画中画；返回键与顶部返回始终是正常退出，不触发画中画。
-
-### 图片预览
-
-图片的顶部信息栏与底部操作栏使用同一显隐状态：默认隐藏，单击图片显示，切换图片后自动收起。底部一级为下载/分享/删除/更多，二级为复制/移动/重命名/文件详细；重命名输入框与操作栏会自动避让输入法。
-
-### 分享链接（暂缓）
-
-百度分享链接的深链识别、转存与分享下载当前**未启用**：实测未登录访问 `share/list` 返回 `9019 need verify`，必须依赖登录 Cookie 与 `BDCLND` 校验，缺少真实分享样本无法完成端到端验证。相关入口已关闭，不影响其他功能。
-
-### 后台音频与迷你播放器
-
-音频播放由 `MediaSessionService` 和单例 `MediaController` 驱动，支持自动下一曲、后台播放、系统媒体通知、锁屏控制和主界面悬浮迷你播放器。迷你播放器复用悬浮底栏的 `vibrancy + blur + lens` 参数，但不修改原底栏源码。音频内嵌封面保存到应用缓存目录，后续播放不再重复联网提取；播放中的封面使用 `NowPlayingAlbumArtShape.Waved` 并仅在播放时缓慢旋转。后台进度轮询在播放时为 1 秒、暂停时为 5 秒，以降低耗电。
-
-### 视频画中画
-
-视频页面使用 Android 原生 Picture-in-Picture。Android 12 及以上在播放中按 Home 自动进入画中画，点击返回也会优先进入画中画继续播放；进入画中画后自动隐藏 Compose 控制层。
-
-### 分享深链
-
-应用注册 `pan.baidu.com`、`yun.baidu.com`、`eyun.baidu.com` 和 `bdnetdisk://` 深链，并识别其他应用通过 `ACTION_SEND text/plain` 分享的百度网盘链接。分享页支持目录浏览、多选、选择目标路径转存，以及取得分享直链后加入下载队列。实现参考未加密 123 网盘 PanNative 的深链、`share/verify`、`share/list`、`share/transfer` 和分享下载流程，并针对本项目数据模型重新实现。
-
-### 图片文件操作
-
-图片预览底部常驻实时模糊操作栏，一级提供下载、分享、删除和更多；二级提供复制、移动、内联重命名和文件详细。文件页与图片预览的重命名都直接覆盖原操作栏显示输入框，不再打开单独重命名弹窗。
-
-### 网络与登录态
-
-客户端通过 OkHttp 请求网盘接口。登录 Cookie 使用 `EncryptedSharedPreferences` 保存。任何 Cookie 都等同于账号访问凭据，请只在可信、自行审核的构建中使用，不要上传日志、截图或配置文件中的登录信息。
+- **分享深链转存与分享下载**：未接入。`ui/screen/share/ShareScreen.kt` 为遗留代码，不在导航图中；Manifest 仅保留 `ACTION_SEND` 文件分享上传，没有 `pan.baidu.com/s/...`、`bdnetdisk://` 等深链入口。
+- **逐关键词搜索生成音频列表**：已移除，音乐页统一使用 `/api/categorylist?category=2`。
+- **进入音乐页自动批量预取封面**：已移除，避免静止进入列表就消耗流量；现在只在用户滑动时按需拉取。
+- **播放器窗口批量拉封面**：已移除，播放时只拉当前曲。
+- **Debug / 探测日志的 Release 输出**：`Diag.kt` 与 `DownloadProbe.kt` 仍保留在源码中但未被业务调用；Release 由 R8 移除所有 `android.util.Log`。
 
 ## 构建
 
@@ -132,9 +139,9 @@
 
 1. 配置 JDK 21 与 Gradle 9.9.2；
 2. 安装 Android SDK 37.2；
-3. 执行 `:app:assembleRelease`，并启用 R8 代码压缩、混淆和资源收缩；
+3. 执行 `:app:assembleRelease`，启用 R8 代码压缩、混淆与资源收缩；
 4. 上传 APK Artifact；
-5. 为 `main` 推送创建 GitHub Release。
+5. 为 `main` 推送创建 GitHub Release，Release tag 形如 `v1.2.0-<日期>-<run_number>`。
 
 ### 本地 Debug
 
@@ -144,15 +151,16 @@
 gradle :app:assembleDebug
 ```
 
-Release 构建需要自行提供合法的签名文件与 `keystore.properties`。不要把私人签名密码、Cookie 或访问令牌提交到公开仓库。
+Release 构建需要自行提供合法签名文件与 `keystore.properties`。不要把私人签名密码、Cookie 或访问令牌提交到公开仓库。
 
 ## 安全、合规与免责声明
 
 - 本项目仅用于学习、研究和个人技术验证，不提供任何网盘服务。
 - 使用者必须遵守所在地法律法规、百度网盘服务协议及接口使用规则，不得用于绕过权限、滥用接口、侵犯版权或访问无权使用的数据。
+- Cookie 等同于账号访问凭据。Release 已移除 Log，但仍应避免上传日志、截图或配置文件中的登录信息。
 - 项目不保证接口长期可用、数据完整、上传下载可靠、账号安全或与官方客户端行为完全一致。
-- 使用、编译、安装或分发本项目所造成的账号限制、数据丢失、设备故障、隐私泄露或其他损失，由使用者自行承担。
-- “百度”“百度网盘”及相关名称、商标和官方视觉资源归其权利人所有。仓库中可能存在用于兼容性研究的第三方图标、图片或二进制资源，这些内容不属于 MIT 授权范围；如有权利问题请提交 Issue，维护者将核实并处理。
+- 使用、编译、安装或分发本项目造成的账号限制、数据丢失、设备故障、隐私泄露或其他损失，由使用者自行承担。
+- “百度”“百度网盘”及相关名称、商标和官方视觉资源归其权利人所有。仓库中用于兼容性研究的图标、图片或二进制资源不属于 MIT 授权范围；如有权利问题请提交 Issue。
 - 不应将本项目描述为百度官方客户端、授权客户端或安全审计通过的产品。
 
 ## AI 生成声明
