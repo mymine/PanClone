@@ -42,6 +42,7 @@ fun LoginScreen(
     vm: LoginViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsState()
+    // 默认 WebView 官方登录页（百度没有账号密码协议，必须走 WebView）；Cookie 粘贴作为兜底。
     var showWeb by rememberSaveable { mutableStateOf(true) }
     var cookieText by rememberSaveable { mutableStateOf("") }
 

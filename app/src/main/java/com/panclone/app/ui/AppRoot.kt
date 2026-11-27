@@ -238,6 +238,14 @@ fun AppRoot(
                                     onOpenRecycleBin = { screen = Screen.RECYCLE },
                                     onOpenMyShare = { screen = Screen.MYSHARE },
                                     onLogout = {
+                                        // 立刻清 WebView 百度登录态，避免退出后登录页带旧 cookie 又自动登录进来
+                                        runCatching {
+                                            val cm = android.webkit.CookieManager.getInstance()
+                                            cm.removeAllCookies(null)
+                                            cm.removeSessionCookies(null)
+                                            android.webkit.WebStorage.getInstance().deleteAllData()
+                                            cm.flush()
+                                        }
                                         AudioPlaybackManager.dismissAndStop()
                                         session.logout()
                                         loginVm.reset()

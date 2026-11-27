@@ -6,6 +6,7 @@ import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebStorage
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,15 @@ fun WebLoginScreen(
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
+                    // 每次进入登录页先彻底清掉百度的 web 登录态：
+                    // 否则 WebView 带着残留 BDUSS 打开 disk/main 会自动登录，形成"退出又跳进去"的死循环。
+                    runCatching {
+                        val cm = CookieManager.getInstance()
+                        cm.removeAllCookies(null)
+                        cm.removeSessionCookies(null)
+                        WebStorage.getInstance().deleteAllData()
+                        cm.flush()
+                    }
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
@@ -75,13 +85,13 @@ fun WebLoginScreen(
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 loading = false
-                                // 登录成功后百度会跳到 /disk/main，此时 cookie 里已有 BDUSS
+                                // 本页创建时已清空所有百度 cookie，此处抓到的 BDUSS 必是用户本次登录产生。
+                                // 未登录时抓不到 BDUSS，不会自动进 app，从根上避免"退出又跳进去"。
                                 if (url?.contains("/disk/main") == true) {
                                     if (tryCapture()) return
                                     hint = "还没检测到登录态，请继续在页面内完成登录"
                                 }
                                 CookieManager.getInstance().flush()
-                                tryCapture()
                             }
 
                             override fun shouldOverrideUrlLoading(

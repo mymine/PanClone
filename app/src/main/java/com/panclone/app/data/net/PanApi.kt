@@ -536,10 +536,12 @@ class PanApi(private val cookieProvider: () -> String) {
     suspend fun templateVariables(): TemplateVariables {
         val text = runCatching {
             val u = "$BASE/api/gettemplatevariable".toHttpUrl().newBuilder().apply {
-                addQueryParameter("fields", "[\"bdstoken\",\"token\",\"uk\",\"isdocuser\",\"servertime\"]")
-                addQueryParameter("clienttype", "0")
                 addQueryParameter("app_id", APP_ID)
+                addQueryParameter("clienttype", "0")
+                addQueryParameter("channel", "chunlei")
                 addQueryParameter("web", "1")
+                addQueryParameter("dp-logid", "${System.currentTimeMillis()}${(1..8).map { ('a'..'z').random() }.joinToString("")}")
+                addQueryParameter("fields", "[\"bdstoken\",\"token\",\"uk\",\"isdocuser\",\"servertime\"]")
             }.build().toString()
             client.newCall(
                 Request.Builder().url(u)
@@ -550,12 +552,23 @@ class PanApi(private val cookieProvider: () -> String) {
                     .get().build()
             ).execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
-        val bdstoken = extractJsonString(text, "bdstoken")
-        var token = extractJsonString(text, "token")
+        val bdstoken = pickString(text, "bdstoken")
+        var token = pickString(text, "token")
         if (token.isBlank()) token = mainPageToken()
         val uk = Regex("\"uk\"\\s*:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         android.util.Log.i("PanApi", "templateVariables len=${text.length} bdstoken=${bdstoken.length} token=${token.length} body=${text.take(300)}")
         return TemplateVariables(bdstoken = bdstoken, token = token, uk = uk)
+    }
+
+    /** 先从 JSON（含 result 嵌套）取字符串，失败再用正则兜底。 */
+    private fun pickString(text: String, key: String): String {
+        runCatching {
+            val root = json.parseToJsonElement(text).jsonObject
+            val obj = root["result"]?.jsonObject ?: root
+            val v = obj[key]?.jsonPrimitive?.content
+            if (!v.isNullOrBlank()) return v
+        }
+        return extractJsonString(text, key)
     }
 
     /** 从普通/转义 JSON、JS 对象中取字符串字段。 */
@@ -590,7 +603,7 @@ class PanApi(private val cookieProvider: () -> String) {
                     .get().build()
             ).execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
-        extractJsonString(html, "token")
+        pickString(html, "token")
     }
 
     /** passport 通用 jsonp GET（用 OkHttp 抓 {} 内 JSON） */
@@ -598,7 +611,7 @@ class PanApi(private val cookieProvider: () -> String) {
         withContext(Dispatchers.IO) {
             val builder = url.toHttpUrl().newBuilder()
             params.forEach { (k, v) -> builder.addQueryParameter(k, v) }
-            runCatching {
+            val raw = runCatching {
                 client.newCall(
                     Request.Builder().url(builder.build().toString())
                         .header("User-Agent", UA_WEB)
@@ -607,6 +620,8 @@ class PanApi(private val cookieProvider: () -> String) {
                         .get().build()
                 ).execute().use { it.body?.string().orEmpty() }
             }.getOrDefault("")
+            android.util.Log.i("PanApi", "passport ${builder.build()} -> ${raw.take(300)}")
+            raw
         }
 
     /** 取可用验证方式。errno=110000 表示成功。 */
