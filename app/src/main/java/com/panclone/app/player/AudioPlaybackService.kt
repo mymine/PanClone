@@ -16,14 +16,25 @@ import com.panclone.app.R
 class AudioPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var audioManager: AudioManager
+    /** 是否因音频焦点丢失而暂停（区别于用户手动暂停）：仅此种情况在焦点恢复时自动续播。 */
+    @Volatile private var pausedByFocusLoss = false
     private val focusListener = object : AudioManager.OnAudioFocusChangeListener {
         override fun onAudioFocusChange(focusChange: Int) {
             val player = session?.player ?: return
-            // 只支持打断暂停，不恢复播放
-            if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
-                focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ||
-                focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-                player.pause()
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    // 焦点归还：只在之前是被打断暂停时才恢复，不覆盖用户主动暂停。
+                    if (pausedByFocusLoss && player.mediaItemCount > 0) {
+                        pausedByFocusLoss = false
+                        player.play()
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    if (player.isPlaying) pausedByFocusLoss = true
+                    player.pause()
+                }
             }
         }
     }
