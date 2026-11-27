@@ -145,10 +145,10 @@ object AudioPlaybackManager {
                         publish()
                         recenterIfNeeded(player)
                     }
-                    override fun onMediaMetadataChanged(metadata: MediaMetadata) {
-                        val id = mediaController.currentMediaItem?.mediaId?.toLongOrNull() ?: return
-                        metadata.artworkData?.let { cacheArtwork(id, it) }
-                    }
+                    // 不再监听 onMediaMetadataChanged 回写封面：
+                    // 通知栏封面由 metadata().setArtworkData 提供即可；media3 经 Bundle 回传的
+                    // artworkData 是新引用，回写会反复触发 artwork flow emit → AsyncImage
+                    // 重新解码 → 迷你条/播放页闪。App 自身是封面唯一来源，无需回写。
                 })
                 publish()
             }.onFailure {
@@ -596,18 +596,6 @@ object AudioPlaybackManager {
         }.getOrNull().also {
             if (out !== src) out.recycle()
             src.recycle()
-        }
-    }
-
-    private fun cacheArtwork(id: Long, bytes: ByteArray) {
-        val ready = if (isArtworkCompressed(bytes)) bytes else compressArtwork(bytes) ?: return
-        putArtwork(id, ready)
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                val target = artworkFile(id)
-                target.parentFile?.mkdirs()
-                target.writeBytes(ready)
-            }
         }
     }
 
