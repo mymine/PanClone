@@ -123,13 +123,9 @@
 - 网络与数据：`data/net/PanApi.kt`、`data/repo/FileRepository.kt`、`data/model/Models.kt`
 - 缓存：`data/CacheStore.kt`（音频索引、封面、直链窗口、上传中转）
 
-## 已移除 / 未启用
+## 遗留文件
 
-- **分享深链转存与分享下载**：未接入。`ui/screen/share/ShareScreen.kt` 为遗留代码，不在导航图中；Manifest 仅保留 `ACTION_SEND` 文件分享上传，没有 `pan.baidu.com/s/...`、`bdnetdisk://` 等深链入口。
-- **逐关键词搜索生成音频列表**：已移除，音乐页统一使用 `/api/categorylist?category=2`。
-- **进入音乐页自动批量预取封面**：已移除，避免静止进入列表就消耗流量；现在只在用户滑动时按需拉取。
-- **播放器窗口批量拉封面**：已移除，播放时只拉当前曲。
-- **Debug / 探测日志的 Release 输出**：`Diag.kt` 与 `DownloadProbe.kt` 仍保留在源码中但未被业务调用；Release 由 R8 移除所有 `android.util.Log`。
+仓库中 `ui/screen/share/ShareScreen.kt`、`data/net/Diag.kt`、`data/net/DownloadProbe.kt` 为研究 / 调试残留，未接入导航图或业务流程，正常运行不会用到。
 
 ## 构建
 
