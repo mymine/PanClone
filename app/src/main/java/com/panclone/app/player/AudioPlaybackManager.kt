@@ -90,6 +90,8 @@ object AudioPlaybackManager {
     /** 边缘切歌时暂存方向，补链重建完成后再执行跳转。 */
     private var pendingStep = 0
     private var urlCacheLoaded = false
+    private var prefetchJob: Job? = null
+    private var lastPublishedId: Long = 0L
 
     /** 启动时载入上次窗口的直链缓存；带时间戳，过期的直接丢弃。 */
     private fun loadUrlCache() {
@@ -345,6 +347,84 @@ object AudioPlaybackManager {
         }
     }
 
+    /** 磁盘里是否已有该曲封面缓存（列表页用来决定是否需要预取） */
+    fun hasCachedArtwork(id: Long): Boolean = artworkFile(id).exists()
+
+    /**
+     * 后台批量预取封面：跳过已有缓存的，逐首 Range 拉头部字节解析内嵌图。
+     * 先拉 batch 首；之后每播完一首（切曲）放行下一首，直到全部完成。
+     */
+    fun startArtworkPrefetch(files: List<PanFile>, batch: Int = 20) {
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch(Dispatchers.IO) {
+            val todo = files.filter { f ->
+                _artwork.value[f.fsId] == null && !artworkFile(f.fsId).exists()
+            }
+            if (todo.isEmpty()) return@launch
+            var remaining = batch
+            var i = 0
+            while (i < todo.size && isActive) {
+                if (remaining == 0) {
+                    onAdvance.acquire() // 首批用完后：每切一首歌放行下一首
+                } else {
+                    remaining--
+                }
+                val file = todo[i++]
+                val url = resolveUrl(file)
+                if (url.isBlank()) continue
+                var (cover, tagSize) = ArtworkFetcher.fetchCover(url)
+                if (cover == null && tagSize != null && tagSize > ArtworkFetcher.FIRST_RANGE_END) {
+                    cover = ArtworkFetcher.fetchCover(url, ArtworkFetcher.RETRY_RANGE_END).first
+                }
+                if (cover != null) {
+                    val ready = if (isArtworkCompressed(cover)) cover else compressArtwork(cover) ?: continue
+                    putArtwork(file.fsId, ready)
+                    runCatching {
+                        artworkFile(file.fsId).parentFile?.mkdirs()
+                        artworkFile(file.fsId).writeBytes(ready)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 播放切到下一曲时补一个预取许可。 */
+    private val onAdvance = Semaphore(0)
+    private fun grantPrefetch() { onAdvance.release() }
+
+    /** 单首按需获取（列表滑到哪拉到哪）：已有内存/磁盘缓存则跳过，结果写磁盘。 */
+    fun prefetchArtwork(file: PanFile) {
+        if (_artwork.value[file.fsId] != null || artworkFile(file.fsId).exists()) return
+        if (onDemandInFlight.contains(file.fsId)) return
+        onDemandInFlight.add(file.fsId)
+        scope.launch(Dispatchers.IO) {
+            try {
+                val url = resolveUrl(file)
+                if (url.isBlank()) return@launch
+                var (cover, tagSize) = ArtworkFetcher.fetchCover(url)
+                if (cover == null && tagSize != null && tagSize > ArtworkFetcher.FIRST_RANGE_END) {
+                    cover = ArtworkFetcher.fetchCover(url, ArtworkFetcher.RETRY_RANGE_END).first
+                }
+                if (cover != null) {
+                    val ready = if (isArtworkCompressed(cover)) cover else compressArtwork(cover) ?: return@launch
+                    putArtwork(file.fsId, ready)
+                    runCatching {
+                        artworkFile(file.fsId).parentFile?.mkdirs()
+                        artworkFile(file.fsId).writeBytes(ready)
+                    }
+                }
+            } finally {
+                onDemandInFlight.remove(file.fsId)
+            }
+        }
+    }
+    private val onDemandInFlight = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    fun stopArtworkPrefetch() {
+        prefetchJob?.cancel()
+        prefetchJob = null
+    }
+
     /** 视频开始播放时调用：停掉音频、清空队列，迷你播放器立即消失。 */
     fun stopForVideo() {
         generation++
@@ -358,6 +438,7 @@ object AudioPlaybackManager {
         allFiles = emptyList()
         urls.clear()
         urlTimes.clear()
+        stopArtworkPrefetch()
         _state.value = AudioPlaybackState()
     }
 
@@ -502,6 +583,8 @@ object AudioPlaybackManager {
     private fun publish() {
         val player = controller ?: return
         val id = player.currentMediaItem?.mediaId?.toLongOrNull() ?: 0L
+        if (id != 0L && id != lastPublishedId && lastPublishedId != 0L) grantPrefetch()
+        lastPublishedId = id
         _state.value = _state.value.copy(
             connected = true,
             hasMedia = player.mediaItemCount > 0,

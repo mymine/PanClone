@@ -39,6 +39,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,21 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
     val cacheFile = remember { java.io.File(context.cacheDir, "music_index.txt") }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    // 打开列表即后台预取缺的封面（已有磁盘缓存的自动跳过）。
+    LaunchedEffect(files) {
+        if (files.isNotEmpty()) AudioPlaybackManager.startArtworkPrefetch(files, batch = 20)
+    }
+
+    // 滑动经过的行：没有封面的随手触发单首获取，结果进磁盘缓存。
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index } }
+            .collect { indexes ->
+                indexes.forEach { i ->
+                    files.getOrNull(i)?.let { AudioPlaybackManager.prefetchArtwork(it) }
+                }
+            }
+    }
 
     // 触发一次“加载/重扫”：0=启动，>0=下拉刷新次数。
     var scanTick by remember { mutableStateOf(0) }
@@ -197,7 +213,14 @@ fun MusicScreen(onPlay: (List<PanFile>, Int) -> Unit) {
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val cover: Any? = artwork[file.fsId] ?: thumbUrlOf(file)
+                            // 封面三级回退：播放中内存 → 磁盘缓存（打开列表直接显示）→ 无占位
+                            val diskCover = remember(file.fsId) {
+                                runCatching {
+                                    com.panclone.app.data.CacheStore.artworkFile(context, file.fsId)
+                                        .takeIf { it.exists() }?.readBytes()
+                                }.getOrNull()
+                            }
+                            val cover: Any? = artwork[file.fsId] ?: diskCover ?: thumbUrlOf(file)
                             Box(
                                 Modifier
                                     .size(50.dp)
