@@ -104,7 +104,8 @@ fun AudioPlayerScreen(
     val currentId = currentFile?.fsId ?: 0L
     // 切歌时先保留上一张封面，等新封面到位再替换，避免整页闪一下。
     var lastCover by remember { mutableStateOf<Any?>(null) }
-    val resolvedCover: Any? = artwork[currentId] ?: currentFile?.let(::thumbUrlOf)
+    val resolvedCover: Any? = AudioPlaybackManager.cachedArtwork(currentId)
+        ?: currentFile?.let(::thumbUrlOf)
     LaunchedEffect(resolvedCover) { if (resolvedCover != null) lastCover = resolvedCover }
     val cover: Any? = resolvedCover ?: lastCover
     val duration = playback.durationMs.coerceAtLeast(0L)

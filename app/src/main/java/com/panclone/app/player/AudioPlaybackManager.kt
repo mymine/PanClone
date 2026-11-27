@@ -347,6 +347,19 @@ object AudioPlaybackManager {
     fun hasCachedArtwork(id: Long): Boolean = artworkFile(id).exists()
 
     /**
+     * 取封面：内存优先，其次磁盘缓存；点击播放/展开时同步拿到，避免等 flow 闪一下。
+     * 磁盘读到的字节写回内存 map，保证后续拿到的都是同一个引用（Coil 对 ByteArray 按引用做 key，
+     * 引用不稳定会导致 AsyncImage 反复重新解码而闪烁）。
+     */
+    fun cachedArtwork(id: Long): ByteArray? {
+        _artwork.value[id]?.let { return it }
+        val bytes = runCatching { artworkFile(id).takeIf { it.exists() }?.readBytes() }.getOrNull()
+            ?: return null
+        putArtwork(id, bytes)
+        return bytes
+    }
+
+    /**
      * 后台批量预取封面：跳过已有缓存的，逐首 Range 拉头部字节解析内嵌图。
      * 先拉 batch 首；之后每播完一首（切曲）放行下一首，直到全部完成。
      */
@@ -401,8 +414,8 @@ object AudioPlaybackManager {
         if (_artwork.value[file.fsId] != null || artworkFile(file.fsId).exists()) return
         if (hasNoCoverMark(file.fsId)) return
         if (onDemandInFlight.contains(file.fsId)) return
-        // 快速滑动时限制同时进行的按需获取数，避免直链请求轰炸
-        if (onDemandInFlight.size >= 3) return
+        // 按需获取并发上限
+        if (onDemandInFlight.size >= 50) return
         onDemandInFlight.add(file.fsId)
         scope.launch(Dispatchers.IO) {
             try {
