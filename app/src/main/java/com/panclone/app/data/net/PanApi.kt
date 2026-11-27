@@ -546,6 +546,7 @@ class PanApi(private val cookieProvider: () -> String) {
                     .header("User-Agent", UA_WEB)
                     .header("Cookie", auth())
                     .header("Referer", "$BASE/disk/home")
+                    .header("X-Requested-With", "XMLHttpRequest")
                     .get().build()
             ).execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
@@ -553,7 +554,7 @@ class PanApi(private val cookieProvider: () -> String) {
         var token = extractJsonString(text, "token")
         if (token.isBlank()) token = mainPageToken()
         val uk = Regex("\"uk\"\\s*:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-        android.util.Log.i("PanApi", "templateVariables len=${text.length} bdstoken=${bdstoken.length} token=${token.length}")
+        android.util.Log.i("PanApi", "templateVariables len=${text.length} bdstoken=${bdstoken.length} token=${token.length} body=${text.take(300)}")
         return TemplateVariables(bdstoken = bdstoken, token = token, uk = uk)
     }
 

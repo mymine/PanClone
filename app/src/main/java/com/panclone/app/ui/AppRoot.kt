@@ -53,6 +53,7 @@ import com.panclone.app.ui.screen.files.thumbUrlOf
 import com.panclone.app.ui.screen.local.LocalFilePickerScreen
 import com.panclone.app.ui.screen.local.LocalPickerMode
 import com.panclone.app.ui.screen.login.LoginScreen
+import com.panclone.app.ui.screen.login.LoginViewModel
 import com.panclone.app.ui.screen.music.MusicScreen
 import com.panclone.app.ui.screen.player.AudioPlayerScreen
 import com.panclone.app.ui.screen.player.PlayerScreen
@@ -103,6 +104,7 @@ fun AppRoot(
     onThemeModeChange: (ThemeMode) -> Unit,
 ) {
     val session = App.instance.session
+    val loginVm: LoginViewModel = viewModel()
     val loggedIn by session.loggedIn.collectAsState()
     var screen by rememberSaveable { mutableStateOf(if (loggedIn) Screen.MAIN else Screen.LOGIN) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -124,7 +126,7 @@ fun AppRoot(
     }
 
     when (screen) {
-        Screen.LOGIN -> LoginScreen(onLoggedIn = { screen = Screen.MAIN })
+        Screen.LOGIN -> LoginScreen(onLoggedIn = { screen = Screen.MAIN }, vm = loginVm)
         Screen.RECYCLE -> RecycleBinScreen(onBack = { screen = Screen.MAIN })
         Screen.MYSHARE -> MyShareScreen(onBack = { screen = Screen.MAIN })
         Screen.LOCAL_PICKER -> LocalFilePickerScreen(
@@ -238,6 +240,7 @@ fun AppRoot(
                                     onLogout = {
                                         AudioPlaybackManager.dismissAndStop()
                                         session.logout()
+                                        loginVm.reset()
                                         tab = 0
                                         screen = Screen.LOGIN
                                     },
