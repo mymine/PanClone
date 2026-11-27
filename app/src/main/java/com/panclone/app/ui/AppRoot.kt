@@ -235,6 +235,12 @@ fun AppRoot(
                                     onThemeModeChange = onThemeModeChange,
                                     onOpenRecycleBin = { screen = Screen.RECYCLE },
                                     onOpenMyShare = { screen = Screen.MYSHARE },
+                                    onLogout = {
+                                        AudioPlaybackManager.dismissAndStop()
+                                        session.logout()
+                                        tab = 0
+                                        screen = Screen.LOGIN
+                                    },
                                 )
                             }
                         }

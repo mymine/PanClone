@@ -61,6 +61,7 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenRecycleBin: () -> Unit = {},
     onOpenMyShare: () -> Unit = {},
+    onLogout: () -> Unit = {},
     vm: SettingsViewModel = viewModel(),
 ) {
     val colors = LocalAppColors.current
@@ -168,6 +169,19 @@ fun SettingsScreen(
         GroupCard {
             SettingRow(title = "回收站", value = "", showChevron = true) { onOpenRecycleBin() }
             SettingRow(title = "分享记录", value = "", showChevron = true) { onOpenMyShare() }
+        }
+
+        Spacer(Modifier.height(20.dp))
+        GroupCard {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onLogout() }
+                    .padding(vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("退出登录", fontSize = 17.sp, color = colors.danger)
+            }
         }
 
     }

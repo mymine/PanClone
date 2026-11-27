@@ -536,7 +536,7 @@ class PanApi(private val cookieProvider: () -> String) {
     suspend fun templateVariables(): TemplateVariables {
         val text = runCatching {
             val u = "$BASE/api/gettemplatevariable".toHttpUrl().newBuilder().apply {
-                addQueryParameter("fields", "[\"bdstoken\",\"token\",\"uk\"]")
+                addQueryParameter("fields", "[\"bdstoken\",\"token\",\"uk\",\"isdocuser\",\"servertime\"]")
                 addQueryParameter("clienttype", "0")
                 addQueryParameter("app_id", APP_ID)
                 addQueryParameter("web", "1")
@@ -549,12 +549,47 @@ class PanApi(private val cookieProvider: () -> String) {
                     .get().build()
             ).execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
-        val bdstoken = Regex("\"bdstoken\":\"([^\"]+)\"").find(text)?.groupValues?.get(1).orEmpty()
-        val token = Regex("\"token\":\"([^\"]+)\"").find(text)?.groupValues?.get(1)
-            ?.replace("\\/", "/").orEmpty()
-        val uk = Regex("\"uk\":(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val bdstoken = extractJsonString(text, "bdstoken")
+        var token = extractJsonString(text, "token")
+        if (token.isBlank()) token = mainPageToken()
+        val uk = Regex("\"uk\"\\s*:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
         android.util.Log.i("PanApi", "templateVariables len=${text.length} bdstoken=${bdstoken.length} token=${token.length}")
         return TemplateVariables(bdstoken = bdstoken, token = token, uk = uk)
+    }
+
+    /** 从普通/转义 JSON、JS 对象中取字符串字段。 */
+    private fun extractJsonString(text: String, key: String): String {
+        val patterns = listOf(
+            Regex("\"$key\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\""),
+            Regex("\\\\\"$key\\\\\"\\s*:\\s*\\\\\"((?:\\\\.|[^\\\\\"])*)\\\\\""),
+            Regex("\\b$key\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\""),
+        )
+        for (pattern in patterns) {
+            val raw = pattern.find(text)?.groupValues?.get(1) ?: continue
+            val value = unescapeJson(raw)
+            if (value.isNotBlank()) return value
+        }
+        return ""
+    }
+
+    private fun unescapeJson(raw: String): String = raw
+        .replace("\\/", "/")
+        .replace("\\\"", "\"")
+        .replace("\\\\", "\\")
+
+    /** /api/gettemplatevariable 偶发空 token 时，从网页 SSR 的 yunData 兜底。 */
+    private suspend fun mainPageToken(): String = withContext(Dispatchers.IO) {
+        val html = runCatching {
+            client.newCall(
+                Request.Builder()
+                    .url("$BASE/disk/main")
+                    .header("User-Agent", UA_WEB)
+                    .header("Cookie", auth())
+                    .header("Referer", "$BASE/disk/home")
+                    .get().build()
+            ).execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+        extractJsonString(html, "token")
     }
 
     /** passport 通用 jsonp GET（用 OkHttp 抓 {} 内 JSON） */
