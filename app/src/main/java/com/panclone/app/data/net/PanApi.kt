@@ -543,27 +543,31 @@ class PanApi(private val cookieProvider: () -> String) {
         // 必须与已验证可用的 bdstoken() 用完全相同的请求方式：
         // fields=["bdstoken","token","uk"] + UA_WEB + Cookie + Referer。
         // 之前多加 X-Requested-With/channel/dp-logid 会让该接口返回空 body。
-        val text = runCatching {
-            val u = "$BASE/api/gettemplatevariable".toHttpUrl().newBuilder().apply {
-                addQueryParameter("fields", "[\"bdstoken\",\"token\",\"uk\"]")
-                addQueryParameter("clienttype", "0")
-                addQueryParameter("app_id", APP_ID)
-                addQueryParameter("web", "1")
-            }.build().toString()
-            http11ClientAuth.newCall(
-                Request.Builder().url(u)
-                    .header("User-Agent", UA_WEB)
-                    .header("Cookie", auth())
-                    .header("Referer", "$BASE/disk/home")
-                    .get().build()
-            ).execute().use { resp ->
-                val b = resp.body?.string().orEmpty()
-                android.util.Log.i("PanApi", "gettemplatevariable code=${resp.code} len=${b.length} body=${b.take(300)}")
-                b
+        // 必须在 IO 线程：VerifyDialog 在 LaunchedEffect(主线程) 调本函数，
+        // 直接 execute() 会抛 NetworkOnMainThreadException 导致 body 为空。
+        val text = withContext(Dispatchers.IO) {
+            runCatching {
+                val u = "$BASE/api/gettemplatevariable".toHttpUrl().newBuilder().apply {
+                    addQueryParameter("fields", "[\"bdstoken\",\"token\",\"uk\"]")
+                    addQueryParameter("clienttype", "0")
+                    addQueryParameter("app_id", APP_ID)
+                    addQueryParameter("web", "1")
+                }.build().toString()
+                http11ClientAuth.newCall(
+                    Request.Builder().url(u)
+                        .header("User-Agent", UA_WEB)
+                        .header("Cookie", auth())
+                        .header("Referer", "$BASE/disk/home")
+                        .get().build()
+                ).execute().use { resp ->
+                    val b = resp.body?.string().orEmpty()
+                    android.util.Log.i("PanApi", "gettemplatevariable code=${resp.code} len=${b.length} body=${b.take(300)}")
+                    b
+                }
+            }.getOrElse { e ->
+                android.util.Log.w("PanApi", "gettemplatevariable EXCEPTION: ${e.javaClass.simpleName} ${e.message}")
+                ""
             }
-        }.getOrElse { e ->
-            android.util.Log.w("PanApi", "gettemplatevariable EXCEPTION: ${e.javaClass.simpleName} ${e.message}")
-            ""
         }
         val bdstoken = pickString(text, "bdstoken")
         var token = pickString(text, "token")
