@@ -365,7 +365,8 @@ object AudioPlaybackManager {
             var i = 0
             while (i < todo.size && isActive) {
                 if (remaining == 0) {
-                    onAdvance.acquire() // 首批用完后：每切一首歌放行下一首
+                    if (!firstPermitConsumed) { firstPermitConsumed = true; onAdvance.acquire() }
+                    else onAdvance.acquire() // 首批用完后：每切一首歌放行下一首
                 } else {
                     remaining--
                 }
@@ -388,8 +389,9 @@ object AudioPlaybackManager {
         }
     }
 
-    /** 播放切到下一曲时补一个预取许可。 */
-    private val onAdvance = Semaphore(0)
+    /** 播放切到下一曲时补一个预取许可（Semaphore 至少 1 permit，首个 permit 作废不用）。 */
+    private val onAdvance = Semaphore(1)
+    private var firstPermitConsumed = false
     private fun grantPrefetch() { onAdvance.release() }
 
     /** 单首按需获取（列表滑到哪拉到哪）：已有内存/磁盘缓存则跳过，结果写磁盘。 */
