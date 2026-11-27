@@ -358,7 +358,7 @@ object AudioPlaybackManager {
         prefetchJob?.cancel()
         prefetchJob = scope.launch(Dispatchers.IO) {
             val todo = files.filter { f ->
-                _artwork.value[f.fsId] == null && !artworkFile(f.fsId).exists()
+                _artwork.value[f.fsId] == null && !artworkFile(f.fsId).exists() && !hasNoCoverMark(f.fsId)
             }
             if (todo.isEmpty()) return@launch
             var remaining = batch
@@ -374,7 +374,8 @@ object AudioPlaybackManager {
                 if (url.isBlank()) continue
                 var (cover, tagSize) = ArtworkFetcher.fetchCover(url)
                 if (cover == null && tagSize != null && tagSize > ArtworkFetcher.FIRST_RANGE_END) {
-                    cover = ArtworkFetcher.fetchCover(url, ArtworkFetcher.RETRY_RANGE_END).first
+                    val r2 = ArtworkFetcher.fetchCover(url, ArtworkFetcher.RETRY_RANGE_END)
+                    cover = r2.first; tagSize = r2.second
                 }
                 if (cover != null) {
                     val ready = if (isArtworkCompressed(cover)) cover else compressArtwork(cover) ?: continue
@@ -383,6 +384,9 @@ object AudioPlaybackManager {
                         artworkFile(file.fsId).parentFile?.mkdirs()
                         artworkFile(file.fsId).writeBytes(ready)
                     }
+                } else if (tagSize == null || tagSize <= ArtworkFetcher.RETRY_RANGE_END) {
+                    // 解析完成且确认无内嵌封面：记负缓存，以后不再为此文件耗流量
+                    markNoCover(file.fsId)
                 }
             }
         }
@@ -399,6 +403,7 @@ object AudioPlaybackManager {
     /** 单首按需获取（列表滑到哪拉到哪）：已有内存/磁盘缓存则跳过，结果写磁盘。 */
     fun prefetchArtwork(file: PanFile) {
         if (_artwork.value[file.fsId] != null || artworkFile(file.fsId).exists()) return
+        if (hasNoCoverMark(file.fsId)) return
         if (onDemandInFlight.contains(file.fsId)) return
         // 快速滑动时限制同时进行的按需获取数，避免直链请求轰炸
         if (onDemandInFlight.size >= 3) return
@@ -409,7 +414,8 @@ object AudioPlaybackManager {
                 if (url.isBlank()) return@launch
                 var (cover, tagSize) = ArtworkFetcher.fetchCover(url)
                 if (cover == null && tagSize != null && tagSize > ArtworkFetcher.FIRST_RANGE_END) {
-                    cover = ArtworkFetcher.fetchCover(url, ArtworkFetcher.RETRY_RANGE_END).first
+                    val r2 = ArtworkFetcher.fetchCover(url, ArtworkFetcher.RETRY_RANGE_END)
+                    cover = r2.first; tagSize = r2.second
                 }
                 if (cover != null) {
                     val ready = if (isArtworkCompressed(cover)) cover else compressArtwork(cover) ?: return@launch
@@ -418,6 +424,8 @@ object AudioPlaybackManager {
                         artworkFile(file.fsId).parentFile?.mkdirs()
                         artworkFile(file.fsId).writeBytes(ready)
                     }
+                } else if (tagSize == null || tagSize <= ArtworkFetcher.RETRY_RANGE_END) {
+                    markNoCover(file.fsId)
                 }
             } finally {
                 onDemandInFlight.remove(file.fsId)
@@ -425,6 +433,20 @@ object AudioPlaybackManager {
         }
     }
     private val onDemandInFlight = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    /**
+     * 确认无封面的负缓存：解析完成（未截断）但确实没有内嵌图的歌曲记在这里，
+     * 永久跳过，避免每次进列表/滑动都对着无封面文件重复耗流量。
+     */
+    private fun hasNoCoverMark(id: Long): Boolean = noCoverFile(id).exists()
+    private fun markNoCover(id: Long) {
+        runCatching {
+            noCoverFile(id).parentFile?.mkdirs()
+            noCoverFile(id).createNewFile()
+        }
+    }
+    private fun noCoverFile(id: Long): File =
+        java.io.File(com.panclone.app.data.CacheStore.dir(appContext, "artwork"), "$id.nocover")
 
     fun stopArtworkPrefetch() {
         prefetchJob?.cancel()
