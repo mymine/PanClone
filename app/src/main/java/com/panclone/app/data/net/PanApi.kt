@@ -685,7 +685,8 @@ class PanApi(private val cookieProvider: () -> String) {
     }
 
     /** 提交短信验证码（vcode 需 RSA 加密）。errno=110000 成功。 */
-    suspend fun verifyCheckSms(token: String, encryptedVcode: String, rsakey: String, authAction: String = "recyclebin"): VerifyActionResponse {
+    /** check 只传 vcode/rsakey，不能传 authAction（网页 _submit_vcode 同样不传，传了会 62004）。 */
+    suspend fun verifyCheckSms(token: String, encryptedVcode: String, rsakey: String): VerifyActionResponse {
         val text = passportGet(
             "$PASSPORT/v2/sapi/authwidgetverify",
             mapOf(
@@ -698,7 +699,6 @@ class PanApi(private val cookieProvider: () -> String) {
                 "apiver" to "v3",
                 "tpl" to "netdisk",
                 "subpro" to "netdisk_web",
-                "authAction" to authAction,
             ),
         )
         return parse<VerifyActionResponse>(cleanJsonp(text))

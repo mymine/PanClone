@@ -129,7 +129,7 @@ fun VerifyDialog(
             if (encrypted.isBlank()) {
                 error = "验证码加密失败"; busy = false; return@launch
             }
-            val check = api.verifyCheckSms(tokenState.value, encrypted, pk.key, authAction)
+            val check = api.verifyCheckSms(tokenState.value, encrypted, pk.key)
             if (!check.isSuccess) {
                 error = check.msg.ifBlank { "验证码错误（${check.errno}）" }; busy = false; return@launch
             }
