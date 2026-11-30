@@ -1398,6 +1398,13 @@ class PanApi(private val cookieProvider: () -> String) {
         return SimpleResponse(errno = 0, showMsg = "")
     }
 
+    /** 清空离线任务记录（不含进行中的任务）。 */
+    suspend fun cloudDlClearTask(): SimpleResponse = withContext(Dispatchers.IO) {
+        val text = cloudDlCall("clear_task")
+        android.util.Log.i("PanApi", "cloud_dl clear_task raw=" + text.take(300))
+        parseCloudDlOp(text)
+    }
+
     /** 离线下载错误码文案。 */
     fun cloudDlErrorMessage(errno: Int, fallback: String = ""): String = when (errno) {
         0 -> ""
@@ -1412,6 +1419,37 @@ class PanApi(private val cookieProvider: () -> String) {
         31063 -> "离线下载任务数已达上限"
         31067 -> "无法解析该链接"
         else -> fallback.ifBlank { "操作失败（$errno）" }
+    }
+
+    /** 读取网盘文本文件内容（预览 txt/md/代码用）。超过 maxBytes 只取前一段。 */
+    suspend fun fetchTextFile(path: String, maxBytes: Int = 2 * 1024 * 1024): String? =
+        withContext(Dispatchers.IO) {
+            val url = locatedownload(path)
+            if (url.isBlank()) return@withContext null
+            runCatching {
+                client.newCall(
+                    Request.Builder()
+                        .url(url)
+                        .header("User-Agent", UA_PCS)
+                        .header("Cookie", auth())
+                        .get()
+                        .build()
+                ).execute().use { resp ->
+                    val bytes = resp.body?.byteStream()?.readNBytes(maxBytes) ?: ByteArray(0)
+                    if (bytes.isEmpty()) return@use null
+                    decodeText(bytes)
+                }
+            }.getOrNull()
+        }
+
+    /** 优先 UTF-8，出现大量替换符就按 GBK 再解一次（很多老 txt 是 GBK）。 */
+    private fun decodeText(bytes: ByteArray): String {
+        val utf8 = String(bytes, Charsets.UTF_8)
+        val bad = utf8.count { it == '\uFFFD' }
+        if (bad > 0 && bad * 20 > utf8.length) {
+            return runCatching { String(bytes, charset("GBK")) }.getOrDefault(utf8)
+        }
+        return utf8
     }
 
     private fun md5hex(data: ByteArray, len: Int): String =

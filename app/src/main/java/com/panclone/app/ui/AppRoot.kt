@@ -68,11 +68,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, AUDIO, LOCAL_PICKER, RECYCLE, MYSHARE }
+private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, TEXT, AUDIO, LOCAL_PICKER, RECYCLE, MYSHARE }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
 private val AUDIO_EXTS = setOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma")
+private val TEXT_EXTS = setOf(
+    "txt", "md", "markdown", "js", "mjs", "cjs", "ts", "tsx", "css", "scss", "less",
+    "php", "html", "htm", "xml", "json", "yaml", "yml", "log", "ini", "conf", "sh",
+    "kt", "java", "py", "go", "rs", "c", "h", "cpp", "sql", "csv",
+)
 
 // 底栏图标：官方百度网盘 App 资源（nor 默认灰版 / pre 选中蓝版）；
 // 「我的」显示登录后的真实头像。
@@ -121,7 +126,7 @@ fun AppRoot(
     val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
     val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
 
-    BackHandler(enabled = screen == Screen.PREVIEW || screen == Screen.AUDIO || screen == Screen.RECYCLE || screen == Screen.MYSHARE) {
+    BackHandler(enabled = screen == Screen.PREVIEW || screen == Screen.TEXT || screen == Screen.AUDIO || screen == Screen.RECYCLE || screen == Screen.MYSHARE) {
         screen = Screen.MAIN
     }
 
@@ -155,7 +160,7 @@ fun AppRoot(
                 screen = Screen.MAIN
             },
         )
-        Screen.MAIN, Screen.AUDIO, Screen.PREVIEW, Screen.PLAYER -> {
+        Screen.MAIN, Screen.AUDIO, Screen.PREVIEW, Screen.TEXT, Screen.PLAYER -> {
             val stateHolder = rememberSaveableStateHolder()
             val pageBackdrop = rememberLayerBackdrop()
             val filesVm: FilesViewModel = viewModel()
@@ -204,6 +209,10 @@ fun AppRoot(
                                             }
                                             previewIndex = previewItems.indexOfFirst { it.fsId == file.fsId }.coerceAtLeast(0)
                                             screen = Screen.PREVIEW
+                                        }
+                                        ext in TEXT_EXTS -> {
+                                            current = file
+                                            screen = Screen.TEXT
                                         }
                                         ext in AUDIO_EXTS -> {
                                             previewItems = siblings.filter {
@@ -360,6 +369,14 @@ fun AppRoot(
                     }
                     // 视频播放也叠加在 MAIN 之上：MAIN 存活，文件列表不重建，
                     // 从搜索结果点视频返回时原封不动。
+                    if (screen == Screen.TEXT) {
+                        current?.let { f ->
+                            com.panclone.app.ui.screen.preview.TextPreviewScreen(
+                                file = f,
+                                onBack = { screen = Screen.MAIN },
+                            )
+                        }
+                    }
                     if (screen == Screen.PLAYER) {
                         PlayerScreen(file = current, onBack = { screen = Screen.MAIN })
                     }

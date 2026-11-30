@@ -1,8 +1,12 @@
 package com.panclone.app.ui.screen.transfer
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -60,7 +66,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 离线下载（cloud_dl）：添加 HTTP/HTTPS/磁力/ed2k 任务到网盘，查看进度，取消或删除任务。
+ * 离线下载（cloud_dl）：添加 HTTP/HTTPS/磁力/ed2k 任务到网盘，查看进度，
+ * 复制离线地址、取消、删除单条或长按多选批量删除、清空全部任务记录。
  */
 @Composable
 fun CloudDlTab() {
@@ -73,10 +80,22 @@ fun CloudDlTab() {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var showAdd by remember { mutableStateOf(false) }
-    var pendingDelete by remember { mutableStateOf<CloudDlTask?>(null) }
+    var pendingDelete by remember { mutableStateOf<List<CloudDlTask>>(emptyList()) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<Long>()) }
     var tick by remember { mutableStateOf(0) }
 
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+
+    fun copy(text: String) {
+        if (text.isBlank()) { toast("这条任务没有记录离线地址"); return }
+        runCatching {
+            val cm = ctx.getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("离线地址", text))
+        }
+        toast("已复制离线地址")
+    }
 
     suspend fun refresh() {
         val r = api.cloudDlList()
@@ -87,11 +106,29 @@ fun CloudDlTab() {
             } else {
                 error = ""
                 tasks = r.tasks.sortedWith(compareByDescending<CloudDlTask> { it.createTime })
+                val ids = tasks.map { it.taskId }.toSet()
+                selected = selected intersect ids
+                if (tasks.isEmpty()) { selecting = false; selected = emptySet() }
             }
         }
     }
 
-    // 进页面拉一次，然后轮询：有进行中任务时 3s，否则 10s
+    suspend fun deleteTasks(list: List<CloudDlTask>): Boolean {
+        var failed = 0
+        var lastMsg = ""
+        for (t in list) {
+            val r = api.cloudDlDeleteTask(t.taskId)
+            if (r.errno != 0) { failed++; lastMsg = api.cloudDlErrorMessage(r.errno, r.showMsg) }
+        }
+        refresh()
+        withContext(Dispatchers.Main) {
+            if (failed == 0) toast("已删除 ${list.size} 个任务")
+            else toast("$failed 个删除失败：$lastMsg")
+        }
+        return failed == 0
+    }
+
+    // 进页面拉一次，然后轮询：有进行中任务时 3s，否则 10s（多选时不打断操作，也照常刷新）
     LaunchedEffect(tick) {
         while (true) {
             refresh()
@@ -107,6 +144,16 @@ fun CloudDlTab() {
         ) {
             Text("离线下载", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             Spacer(Modifier.weight(1f))
+            if (tasks.isNotEmpty() && !selecting) {
+                Text(
+                    "清空",
+                    fontSize = 13.sp,
+                    color = colors.textSecondary,
+                    modifier = Modifier
+                        .clickable { confirmClear = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
             Box(
                 Modifier.size(34.dp).clip(CircleShape).clickable { tick++ },
                 contentAlignment = Alignment.Center,
@@ -140,10 +187,50 @@ fun CloudDlTab() {
                 Text("暂无离线任务", fontSize = 15.sp, color = colors.textSecondary)
             }
         } else {
+            if (selecting) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("已选 ${selected.size} 项", fontSize = 13.sp, color = colors.textPrimary)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (selected.size == tasks.size) "取消全选" else "全选",
+                        fontSize = 13.sp,
+                        color = colors.accent,
+                        modifier = Modifier
+                            .clickable {
+                                selected = if (selected.size == tasks.size) emptySet() else tasks.map { it.taskId }.toSet()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    Text(
+                        "取消",
+                        fontSize = 13.sp,
+                        color = colors.textSecondary,
+                        modifier = Modifier
+                            .clickable { selecting = false; selected = emptySet() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
             LazyColumn(Modifier.weight(1f)) {
                 items(tasks, key = { it.taskId }) { task ->
                     CloudDlCard(
                         task = task,
+                        selecting = selecting,
+                        selected = task.taskId in selected,
+                        onLongPress = {
+                            if (!selecting) {
+                                selecting = true
+                                selected = setOf(task.taskId)
+                            }
+                        },
+                        onToggle = {
+                            selected = if (task.taskId in selected) selected - task.taskId else selected + task.taskId
+                        },
+                        onCopy = { copy(task.sourceUrl) },
                         onCancel = {
                             scope.launch {
                                 val r = api.cloudDlCancelTask(task.taskId)
@@ -155,10 +242,56 @@ fun CloudDlTab() {
                                 }
                             }
                         },
-                        onDelete = { pendingDelete = task },
+                        onDelete = { pendingDelete = listOf(task) },
                     )
                 }
-                item { Spacer(Modifier.height(130.dp)) }
+                item { Spacer(Modifier.height(if (selecting) 96.dp else 130.dp)) }
+            }
+
+            if (selecting) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 86.dp, top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.cardSecondary)
+                            .clickable(enabled = selected.size == 1) {
+                                copy(tasks.first { it.taskId in selected }.sourceUrl)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "复制地址",
+                            fontSize = 14.sp,
+                            color = if (selected.size == 1) colors.textPrimary else colors.textTertiary,
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected.isEmpty()) colors.accent.copy(alpha = 0.4f) else colors.accent)
+                            .clickable(enabled = selected.isNotEmpty()) {
+                                pendingDelete = tasks.filter { it.taskId in selected }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (selected.isEmpty()) "删除" else "删除（${selected.size}）",
+                            fontSize = 14.sp,
+                            color = Color.White,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
         }
     }
@@ -182,40 +315,75 @@ fun CloudDlTab() {
         )
     }
 
-    pendingDelete?.let { task ->
+    if (pendingDelete.isNotEmpty()) {
+        val list = pendingDelete
         AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            title = { Text("删除离线任务") },
+            onDismissRequest = { pendingDelete = emptyList() },
+            title = { Text(if (list.size == 1) "删除离线任务" else "删除 ${list.size} 个离线任务") },
             text = {
                 Text(
-                    "删除后任务记录会消失，已下载到网盘的文件保持不变。\n\n${task.displayName}",
+                    "删除后任务记录会消失，已下载到网盘的文件保持不变。\n\n" +
+                        list.take(3).joinToString("\n") { it.displayName } +
+                        if (list.size > 3) "\n…" else "",
                     fontSize = 14.sp,
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    pendingDelete = null
-                    scope.launch {
-                        val r = api.cloudDlDeleteTask(task.taskId)
-                        if (r.errno == 0) {
-                            toast("已删除")
-                            refresh()
-                        } else {
-                            toast("删除失败：${api.cloudDlErrorMessage(r.errno, r.showMsg)}")
-                        }
-                    }
-                }) { Text("删除", color = LocalAppColors.current.danger) }
+                    pendingDelete = emptyList()
+                    selecting = false
+                    selected = emptySet()
+                    scope.launch { deleteTasks(list) }
+                }) { Text("删除", color = colors.danger) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+                TextButton(onClick = { pendingDelete = emptyList() }) { Text("取消") }
+            },
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("清空离线任务记录") },
+            text = {
+                Text(
+                    "会清空所有已结束的任务记录（进行中的任务不受影响），网盘里已下载的文件不会被删除。",
+                    fontSize = 14.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    scope.launch {
+                        val r = api.cloudDlClearTask()
+                        if (r.errno == 0) {
+                            toast("已清空")
+                            selecting = false
+                            selected = emptySet()
+                            refresh()
+                        } else {
+                            toast("清空失败：${api.cloudDlErrorMessage(r.errno, r.showMsg)}")
+                        }
+                    }
+                }) { Text("清空", color = colors.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("取消") }
             },
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CloudDlCard(
     task: CloudDlTask,
+    selecting: Boolean,
+    selected: Boolean,
+    onLongPress: () -> Unit,
+    onToggle: () -> Unit,
+    onCopy: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -232,21 +400,38 @@ private fun CloudDlCard(
             .fillMaxWidth()
             .padding(vertical = 5.dp)
             .clip(RoundedCornerShape(Radius.card))
-            .background(colors.cardBackground)
+            .background(if (selected) colors.accent.copy(alpha = 0.10f) else colors.cardBackground)
+            .combinedClickable(
+                onClick = { if (selecting) onToggle() },
+                onLongClick = onLongPress,
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painter = painterResource(
-                    id = com.panclone.app.ui.screen.files.iconResFor(
-                    com.panclone.app.data.model.PanFile(name = task.displayName, isDir = 0)
+            if (selecting) {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) colors.accent else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+            } else {
+                Icon(
+                    painter = painterResource(
+                        id = com.panclone.app.ui.screen.files.iconResFor(
+                            com.panclone.app.data.model.PanFile(name = task.displayName, isDir = 0)
+                        )
+                    ),
+                    contentDescription = null,
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(24.dp),
                 )
-                ),
-                contentDescription = null,
-                tint = Color.Unspecified,
-                modifier = Modifier.size(24.dp),
-            )
-            Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(10.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     task.displayName,
@@ -262,19 +447,27 @@ private fun CloudDlCard(
                     color = statusColor,
                 )
             }
-            if (task.isRunning) {
+            if (!selecting) {
+                if (task.isRunning) {
+                    Text(
+                        "取消",
+                        fontSize = 13.sp,
+                        color = colors.textSecondary,
+                        modifier = Modifier.clickable(onClick = onCancel).padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
                 Text(
-                    "取消",
+                    "复制",
                     fontSize = 13.sp,
-                    color = colors.textSecondary,
-                    modifier = Modifier.clickable(onClick = onCancel).padding(horizontal = 10.dp, vertical = 6.dp),
+                    color = colors.accent,
+                    modifier = Modifier.clickable(onClick = onCopy).padding(horizontal = 8.dp, vertical = 6.dp),
                 )
-            }
-            Box(
-                Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onDelete),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Delete, "删除任务", tint = colors.textTertiary, modifier = Modifier.size(18.dp))
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Default.Delete, "删除任务", tint = colors.textTertiary, modifier = Modifier.size(18.dp))
+                }
             }
         }
         if (!task.isFinished && task.statusCode != 7) {
