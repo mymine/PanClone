@@ -1047,13 +1047,13 @@ class PanApi(private val cookieProvider: () -> String) {
     // ---------------- 外部分享链接（识别 → 列目录 → 转存 / 取直链） ----------------
 
     /** 带分享 Cookie（BDCLND）的请求构造器；bdclnd 为空时退回纯登录态。 */
-    private fun reqBuilderShare(url: String, bdclnd: String): Request.Builder {
+    private fun reqBuilderShare(url: String, bdclnd: String, referer: String = "$BASE/disk/home"): Request.Builder {
         val cookie = if (bdclnd.isBlank()) auth() else "${auth()}; $bdclnd"
         return Request.Builder()
             .url(url)
             .header("User-Agent", UA)
             .header("Cookie", cookie)
-            .header("Referer", "$BASE/disk/home")
+            .header("Referer", referer)
             .header("Accept", "application/json, text/plain, */*")
     }
 
@@ -1080,33 +1080,62 @@ class PanApi(private val cookieProvider: () -> String) {
         }.getOrElse { ShareInit(-1, "", "网络错误：${it.message ?: "请求失败"}") }
     }
 
-    /** 分享目录列表：GET /share/list，响应里带 shareid / uk / sign / timestamp，取直链要用。 */
+    /** 分享页信息：从 /s/1<surl> 页面里抓 shareid / uk（新版 /share/list 必须带这两个参数）。 */
+    suspend fun sharePageInfo(surl: String, bdclnd: String): Pair<Long, Long> = withContext(Dispatchers.IO) {
+        val u = "$BASE/s/1$surl"
+        val html = runCatching {
+            client.newCall(reqBuilderShare(u, bdclnd).get().build())
+                .execute().use { it.body?.string().orEmpty() }
+        }.getOrDefault("")
+        val shareId = Regex("\"shareid\"\\s*:\\s*\"?(\\d{5,})").find(html)?.groupValues?.get(1)?.toLongOrNull()
+            ?: Regex("shareid\\s*[=:]\\s*(\\d{5,})").find(html)?.groupValues?.get(1)?.toLongOrNull()
+            ?: 0
+        val uk = Regex("\"uk\"\\s*:\\s*\"?(\\d{5,})").find(html)?.groupValues?.get(1)?.toLongOrNull()
+            ?: Regex("[?&]uk=(\\d{5,})").find(html)?.groupValues?.get(1)?.toLongOrNull()
+            ?: 0
+        shareId to uk
+    }
+
+    /** 分享目录列表：GET /share/list。新版接口必须带 uk + shareid（root 仅首层带）。 */
     suspend fun shareList(
         shorturl: String,
         dir: String = "/",
         page: Int = 1,
         num: Int = 100,
         bdclnd: String = "",
+        uk: Long = 0,
+        shareId: Long = 0,
+        sekey: String = "",
     ): ShareListResponse = withContext(Dispatchers.IO) {
         val u = "$BASE/share/list".toHttpUrl().newBuilder().apply {
             addQueryParameter("shorturl", shorturl)
+            if (uk > 0) addQueryParameter("uk", uk.toString())
+            if (shareId > 0) addQueryParameter("shareid", shareId.toString())
+            if (sekey.isNotBlank()) addQueryParameter("sekey", sekey)
             addQueryParameter("dir", dir)
             addQueryParameter("page", page.toString())
             addQueryParameter("num", num.toString())
-            addQueryParameter("order", "name")
-            addQueryParameter("desc", "0")
-            addQueryParameter("root", "1")
+            addQueryParameter("order", "other")
+            addQueryParameter("desc", "1")
+            addQueryParameter("showempty", "0")
+            if (page == 1 && dir == "/") addQueryParameter("root", "1")
             addQueryParameter("web", "1")
             addQueryParameter("clienttype", "0")
             addQueryParameter("channel", "chunlei")
             addQueryParameter("app_id", APP_ID)
         }.build().toString()
         val text = runCatching {
-            client.newCall(reqBuilderShare(u, bdclnd).get().build())
+            client.newCall(reqBuilderShare(u, bdclnd, "$BASE/s/1$shorturl").get().build())
                 .execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
-        parse<ShareListResponse>(text)
-            ?: ShareListResponse(errno = -1, showMsg = if (text.isBlank()) "网络请求失败" else "响应解析失败")
+        parse<ShareListResponse>(text) ?: ShareListResponse(
+            errno = -1,
+            showMsg = when {
+                text.isBlank() -> "网络请求失败"
+                !text.trimStart().startsWith("{") -> "接口返回了网页内容，可能被风控拦截，请稍后再试"
+                else -> "响应解析失败"
+            },
+        )
     }
 
     /** 转存到自己的网盘：POST /share/transfer，fsidlist 为 JSON 数组字符串。 */
@@ -1117,11 +1146,13 @@ class PanApi(private val cookieProvider: () -> String) {
         dest: String,
         bdstoken: String,
         bdclnd: String,
+        sekey: String = "",
     ): SimpleResponse = withContext(Dispatchers.IO) {
         val u = "$BASE/share/transfer".toHttpUrl().newBuilder().apply {
             addQueryParameter("shareid", shareId.toString())
             addQueryParameter("from", fromUk.toString())
             addQueryParameter("bdstoken", bdstoken)
+            if (sekey.isNotBlank()) addQueryParameter("sekey", sekey)
             addQueryParameter("ondup", "newcopy")
             addQueryParameter("async", "1")
             addQueryParameter("channel", "chunlei")
@@ -1152,11 +1183,14 @@ class PanApi(private val cookieProvider: () -> String) {
         timestamp: Long,
         bdstoken: String,
         bdclnd: String,
+        sekey: String = "",
     ): ShareDlink = withContext(Dispatchers.IO) {
         val u = "$BASE/api/sharedownload".toHttpUrl().newBuilder().apply {
-            addQueryParameter("sign", sign)
+            // sign 是服务端给的已编码串，再编码一次会导致签名不匹配
+            addEncodedQueryParameter("sign", sign)
             addQueryParameter("timestamp", timestamp.toString())
             addQueryParameter("bdstoken", bdstoken)
+            if (sekey.isNotBlank()) addQueryParameter("sekey", sekey)
             addQueryParameter("channel", "chunlei")
             addQueryParameter("web", "1")
             addQueryParameter("clienttype", "0")

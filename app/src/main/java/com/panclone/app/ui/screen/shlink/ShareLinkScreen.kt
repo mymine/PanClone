@@ -74,6 +74,7 @@ private data class ShareSession(
     var uk: Long,
     var sign: String,
     var timestamp: Long,
+    val sekey: String,
 )
 
 private enum class Phase { INPUT, BROWSE }
@@ -124,8 +125,14 @@ fun ShareLinkScreen(
         var page = 1
         val acc = mutableListOf<ShareFile>()
         while (true) {
-            val resp = api.shareList(s.surl, path, page = page, num = 100, bdclnd = s.bdclnd)
-            if (resp.errno != 0) return api.shareErrnoMessage(resp.errno, resp.showMsg).ifBlank { "读取分享目录失败" }
+            val resp = api.shareList(
+                shorturl = s.surl, dir = path, page = page, num = 100,
+                bdclnd = s.bdclnd, uk = s.uk, shareId = s.shareId, sekey = s.sekey,
+            )
+            if (resp.errno != 0) {
+                val msg = api.shareErrnoMessage(resp.errno, resp.showMsg)
+                return msg.ifBlank { "读取分享目录失败（${resp.errno}）" }
+            }
             if (resp.sign.isNotBlank()) s.sign = resp.sign
             if (resp.timestamp > 0) s.timestamp = resp.timestamp
             if (resp.shareId > 0) s.shareId = resp.shareId
@@ -163,7 +170,17 @@ fun ShareLinkScreen(
                 }
                 return@launch
             }
-            val s = ShareSession(parsed.surl, init.bdclnd, 0, 0, "", 0)
+            // 新版 /share/list 必须带 uk + shareid，先从分享页抓一次
+            val info = api.sharePageInfo(parsed.surl, init.bdclnd)
+            val s = ShareSession(
+                surl = parsed.surl,
+                bdclnd = init.bdclnd,
+                shareId = info.first,
+                uk = info.second,
+                sign = "",
+                timestamp = 0,
+                sekey = init.bdclnd.removePrefix("BDCLND="),
+            )
             val msg = loadDir("/", s)
             withContext(Dispatchers.Main) {
                 busy = false
@@ -191,6 +208,7 @@ fun ShareLinkScreen(
                 dest = dest,
                 bdstoken = token,
                 bdclnd = s.bdclnd,
+                sekey = s.sekey,
             )
             withContext(Dispatchers.Main) {
                 busy = false
@@ -229,7 +247,7 @@ fun ShareLinkScreen(
                 val dl = api.shareDlink(
                     shareId = s.shareId, fromUk = s.uk, fsId = f.fsId,
                     sign = s.sign, timestamp = s.timestamp,
-                    bdstoken = "", bdclnd = s.bdclnd,
+                    bdstoken = "", bdclnd = s.bdclnd, sekey = s.sekey,
                 )
                 if (dl.dlink.isBlank()) return false
                 if (!localDir.exists()) localDir.mkdirs()
@@ -249,7 +267,10 @@ fun ShareLinkScreen(
             suspend fun walk(path: String, localDir: File) {
                 var page = 1
                 while (true) {
-                    val resp = api.shareList(s.surl, path, page = page, num = 100, bdclnd = s.bdclnd)
+                    val resp = api.shareList(
+                        shorturl = s.surl, dir = path, page = page, num = 100,
+                        bdclnd = s.bdclnd, uk = s.uk, shareId = s.shareId, sekey = s.sekey,
+                    )
                     if (resp.errno != 0) { failed++; return }
                     if (resp.sign.isNotBlank()) s.sign = resp.sign
                     if (resp.timestamp > 0) s.timestamp = resp.timestamp
@@ -478,7 +499,8 @@ fun ShareLinkScreen(
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    // 底部操作按钮要抬到全局底栏（LiquidGlassTabBar）之上，否则会被遮挡
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ActionButton(
