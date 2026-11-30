@@ -4,6 +4,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -298,4 +299,64 @@ data class VerifyActionResponse(
     @SerialName("channel_id") val channelId: String = "",
 ) {
     val isSuccess: Boolean get() = errno == 110000 || errno == 0
+}
+
+/** 离线下载任务（/rest/2.0/services/cloud_dl）。字段在响应里多半是字符串，统一按 JsonElement 读。 */
+@Serializable
+data class CloudDlTask(
+    @SerialName("task_id") val taskIdRaw: JsonElement? = null,
+    @SerialName("status") val statusRaw: JsonElement? = null,
+    @SerialName("file_size") val fileSizeRaw: JsonElement? = null,
+    @SerialName("finished_size") val finishedSizeRaw: JsonElement? = null,
+    @SerialName("create_time") val createTimeRaw: JsonElement? = null,
+    @SerialName("save_path") val savePath: String = "",
+    @SerialName("source_url") val sourceUrl: String = "",
+    @SerialName("task_name") val taskName: String = "",
+) {
+    private fun JsonElement?.num(): Long =
+        this?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+
+    val taskId: Long get() = taskIdRaw.num()
+    val status: Int get() = statusRaw.num().toInt()
+
+    /** -1 表示接口没给状态 */
+    val statusCode: Int get() = if (statusRaw == null) -1 else status
+    val fileSize: Long get() = fileSizeRaw.num()
+    val finishedSize: Long get() = finishedSizeRaw.num()
+    val createTime: Long get() = createTimeRaw.num()
+
+    val displayName: String
+        get() = taskName.ifBlank {
+            sourceUrl.substringBefore('?').trimEnd('/').substringAfterLast('/').ifBlank { "离线任务" }
+        }
+
+    val progress: Float
+        get() = if (fileSize <= 0) 0f else (finishedSize.toFloat() / fileSize).coerceIn(0f, 1f)
+
+    val isRunning: Boolean get() = statusCode == 1
+    val isFinished: Boolean get() = statusCode == 0
+
+    val statusText: String
+        get() = when (statusCode) {
+            0 -> "已完成"
+            1 -> "下载中"
+            2 -> "系统错误"
+            3 -> "资源不存在"
+            4 -> "下载超时"
+            5 -> "下载失败"
+            6 -> "空间不足"
+            7 -> "已取消"
+            else -> "未知状态"
+        }
+}
+
+@Serializable
+data class CloudDlListResponse(
+    @SerialName("errno") val errnoRaw: JsonElement? = null,
+    @SerialName("errmsg") val errmsg: String = "",
+    @SerialName("error_msg") val errorMsg: String = "",
+    @SerialName("task_info") val taskInfo: List<CloudDlTask> = emptyList(),
+) {
+    val errno: Int get() = errnoRaw?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+    val message: String get() = errmsg.ifBlank { errorMsg }
 }

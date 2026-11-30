@@ -1,6 +1,8 @@
 package com.panclone.app.data.net
 
 import com.panclone.app.data.model.CategoryListResponse
+import com.panclone.app.data.model.CloudDlListResponse
+import com.panclone.app.data.model.CloudDlTask
 import com.panclone.app.data.model.FileListResponse
 import com.panclone.app.data.model.ShareListResponse
 import com.panclone.app.data.model.QuotaResponse
@@ -21,6 +23,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -1277,6 +1280,137 @@ class PanApi(private val cookieProvider: () -> String) {
         130 -> "提取码错误次数过多，请稍后再试"
         132 -> "账号存在安全风险，请先完成安全验证"
         8001 -> "已触发安全验证，请稍后再试"
+        else -> fallback.ifBlank { "操作失败（$errno）" }
+    }
+
+    // ---------------- 离线下载（/rest/2.0/services/cloud_dl，网页版私有接口） ----------------
+
+    private suspend fun cloudDlCall(method: String, extra: Map<String, String> = emptyMap()): String =
+        postQ(
+            "/rest/2.0/services/cloud_dl",
+            mapOf("method" to method, "app_id" to APP_ID) + extra,
+            emptyMap(),
+            UA_WEB,
+        )
+
+    data class CloudDlAdd(val ok: Boolean, val errno: Int, val taskId: Long, val message: String)
+
+    /** 添加离线任务；磁力链接先查文件数，把全部文件索引发过去（否则默认只下第一个）。 */
+    suspend fun cloudDlAddTask(sourceUrl: String, savePath: String): CloudDlAdd = withContext(Dispatchers.IO) {
+        val url = sourceUrl.trim()
+        var selectedIdx = ""
+        if (url.startsWith("magnet:", ignoreCase = true)) {
+            selectedIdx = runCatching {
+                val t = postQ(
+                    "/rest/2.0/services/cloud_dl",
+                    mapOf("method" to "query_magnetinfo", "app_id" to APP_ID, "type" to "4"),
+                    mapOf("source_url" to url, "save_path" to savePath),
+                    UA_WEB,
+                )
+                val n = json.parseToJsonElement(t).jsonObject["magnet_info"]?.jsonArray?.size ?: 0
+                if (n > 0) (1..n).joinToString(",") else ""
+            }.getOrDefault("")
+        }
+        val text = cloudDlCall(
+            "add_task",
+            mapOf(
+                "task_from" to "0",
+                "selected_idx" to selectedIdx,
+                "save_path" to savePath,
+                "source_url" to url,
+            ),
+        )
+        android.util.Log.i("PanApi", "cloud_dl add_task raw=" + text.take(400))
+        val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+            ?: return@withContext CloudDlAdd(false, -1, 0, "网络请求失败")
+        val errCode = obj["error_code"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        if (errCode != null && errCode != 0) {
+            val msg = obj["error_msg"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            return@withContext CloudDlAdd(false, errCode, 0, cloudDlErrorMessage(errCode, msg))
+        }
+        val errno = obj["errno"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+        if (errno != 0) {
+            val msg = obj["errmsg"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            return@withContext CloudDlAdd(false, errno, 0, cloudDlErrorMessage(errno, msg))
+        }
+        val taskId = obj["task_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0
+        CloudDlAdd(true, 0, taskId, "")
+    }
+
+    data class CloudDlListResult(val errno: Int, val message: String, val tasks: List<CloudDlTask>)
+
+    /** 离线任务列表：status=255 取全部，need_task_info=1 带文件列表。 */
+    suspend fun cloudDlList(status: Int = 255, start: Int = 0, limit: Int = 100): CloudDlListResult =
+        withContext(Dispatchers.IO) {
+            val text = cloudDlCall(
+                "list_task",
+                mapOf(
+                    "need_task_info" to "1",
+                    "status" to status.toString(),
+                    "start" to start.toString(),
+                    "limit" to limit.toString(),
+                ),
+            )
+            android.util.Log.i("PanApi", "cloud_dl list_task raw=" + text.take(400))
+            val resp = parse<CloudDlListResponse>(text)
+                ?: return@withContext CloudDlListResult(
+                    errno = -1,
+                    message = if (text.isBlank()) "网络请求失败" else "响应解析失败",
+                    tasks = emptyList(),
+                )
+            if (resp.errno != 0) {
+                return@withContext CloudDlListResult(
+                    errno = resp.errno,
+                    message = cloudDlErrorMessage(resp.errno, resp.message),
+                    tasks = emptyList(),
+                )
+            }
+            CloudDlListResult(0, "", resp.taskInfo)
+        }
+
+    /** 删除离线任务（只删任务记录，不删已下载到网盘的文件）。 */
+    suspend fun cloudDlDeleteTask(taskId: Long): SimpleResponse =
+        withContext(Dispatchers.IO) {
+            val text = cloudDlCall("delete_task", mapOf("task_id" to taskId.toString()))
+            android.util.Log.i("PanApi", "cloud_dl delete_task id=$taskId raw=" + text.take(300))
+            parseCloudDlOp(text)
+        }
+
+    /** 取消离线任务（进行中的任务先取消再删除）。 */
+    suspend fun cloudDlCancelTask(taskId: Long): SimpleResponse =
+        withContext(Dispatchers.IO) {
+            val text = cloudDlCall("cancel_task", mapOf("task_id" to taskId.toString()))
+            android.util.Log.i("PanApi", "cloud_dl cancel_task id=$taskId raw=" + text.take(300))
+            parseCloudDlOp(text)
+        }
+
+    private fun parseCloudDlOp(text: String): SimpleResponse {
+        if (text.isBlank()) return SimpleResponse(errno = -1, showMsg = "网络请求失败")
+        val obj = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+            ?: return SimpleResponse(errno = -1, showMsg = "响应解析失败")
+        val errCode = obj["error_code"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+        val errno = obj["errno"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: (errCode ?: 0)
+        if (errno != 0) {
+            val msg = obj["error_msg"]?.jsonPrimitive?.contentOrNull
+                ?: obj["errmsg"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            return SimpleResponse(errno = errno, showMsg = cloudDlErrorMessage(errno, msg))
+        }
+        return SimpleResponse(errno = 0, showMsg = "")
+    }
+
+    /** 离线下载错误码文案。 */
+    fun cloudDlErrorMessage(errno: Int, fallback: String = ""): String = when (errno) {
+        0 -> ""
+        -1 -> fallback.ifBlank { "服务端异常，请稍后再试" }
+        -6 -> "登录已失效，请重新登录"
+        111 -> "登录已失效，请重新登录"
+        1 -> "任务已存在"
+        2 -> "参数错误，链接格式可能不支持"
+        3 -> "下载源链接无效"
+       -20 -> "离线下载次数已用完"
+       -21 -> "离线下载功能已关闭或空间不足"
+        31063 -> "离线下载任务数已达上限"
+        31067 -> "无法解析该链接"
         else -> fallback.ifBlank { "操作失败（$errno）" }
     }
 

@@ -78,10 +78,10 @@ import kotlinx.coroutines.launch
 fun TransferScreen() {
     val colors = LocalAppColors.current
     val all by App.instance.transfers.tasks.collectAsState()
-    val pager = rememberPagerState(pageCount = { 2 })
+    val pager = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
 
-    val tabs = listOf("下载", "上传")
+    val tabs = listOf("下载", "上传", "离线")
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         // ---- 分段控制器 ----
@@ -122,9 +122,14 @@ fun TransferScreen() {
             state = pager,
             modifier = Modifier.weight(1f),
         ) { page ->
-            val kind = if (page == 0) TransferKind.DOWNLOAD else TransferKind.UPLOAD
-            val list = all.filter { it.kind == kind }
-            TransferList(list)
+            when (page) {
+                0, 1 -> {
+                    val kind = if (page == 0) TransferKind.DOWNLOAD else TransferKind.UPLOAD
+                    val list = all.filter { it.kind == kind }
+                    TransferList(list)
+                }
+                else -> CloudDlTab()
+            }
         }
     }
 }
