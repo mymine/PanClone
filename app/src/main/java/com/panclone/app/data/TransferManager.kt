@@ -44,6 +44,9 @@ class TransferManager(
 
     private val jobs = ConcurrentHashMap<String, Job>()
 
+    /** 目录下载时最多同时进行的下载任务数（单任务内部还有自己的分块并发）。 */
+    private val maxConcurrentDownloads = 3
+
     /** 上传完成计数：文件页订阅它，每完成一个上传就刷新当前目录 */
     private val _uploadsChanged = MutableStateFlow(0)
     val uploadsChanged: StateFlow<Int> = _uploadsChanged.asStateFlow()
@@ -70,7 +73,19 @@ class TransferManager(
 
     fun registerFsId(path: String, fsId: Long) { fsIds[path] = fsId }
 
-    fun addDownload(name: String, remotePath: String, fsId: Long, size: Long, localDir: File, thumb: String = ""): TransferTask {
+    /**
+     * @param queue 目录下载批量入队：先置 PENDING，由 [pumpDownloads] 按并发上限逐个启动，
+     *              避免整目录上千个文件同时开下载把带宽和线程池挤爆。
+     */
+    fun addDownload(
+        name: String,
+        remotePath: String,
+        fsId: Long,
+        size: Long,
+        localDir: File,
+        thumb: String = "",
+        queue: Boolean = false,
+    ): TransferTask {
         val dir = if (localDir.exists() || localDir.mkdirs()) localDir else File(context.filesDir, "downloads").apply { mkdirs() }
         val target = uniqueFile(dir, name)
         fsIds[remotePath] = fsId
@@ -85,7 +100,23 @@ class TransferManager(
         )
         _tasks.value = _tasks.value + task
         persist()
+        if (queue) pumpDownloads()
         return task
+    }
+
+    /** 目录下载的并发闸门：同时只跑 [maxConcurrentDownloads] 个下载任务，完成一个补一个。 */
+    private fun pumpDownloads() {
+        var running = _tasks.value.count {
+            it.kind == TransferKind.DOWNLOAD && it.state == TransferState.RUNNING
+        }
+        if (running >= maxConcurrentDownloads) return
+        _tasks.value
+            .filter { it.kind == TransferKind.DOWNLOAD && it.state == TransferState.PENDING }
+            .forEach { t ->
+                if (running >= maxConcurrentDownloads) return@forEach
+                start(t.id)
+                running++
+            }
     }
 
     fun addDirectDownload(
@@ -163,6 +194,8 @@ class TransferManager(
                 }
             }
             persist()
+            // 队列里还有等待的下载：任一任务让出并发位就补一个
+            if (task.kind == TransferKind.DOWNLOAD) pumpDownloads()
         }
     }
 
@@ -170,6 +203,7 @@ class TransferManager(
         update(taskId) { it.copy(state = TransferState.PAUSED) }
         jobs.remove(taskId)?.cancel()
         persist()
+        pumpDownloads()
     }
 
     fun resume(taskId: String) = start(taskId)

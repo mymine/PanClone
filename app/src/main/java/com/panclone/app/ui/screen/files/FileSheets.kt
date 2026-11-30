@@ -113,7 +113,8 @@ fun FileActionSheet(
 
     val actions = buildList {
         add(Act(if (file.isDirectory) "打开" else "预览", com.panclone.app.R.drawable.act_open, onOpenPreview))
-        if (!file.isDirectory) add(Act("下载", com.panclone.app.R.drawable.act_download, onDownload))
+        // 文件夹也可以下载：递归把目录内全部文件按原层级加入下载队列
+        add(Act("下载", com.panclone.app.R.drawable.act_download, onDownload))
         add(Act("分享", com.panclone.app.R.drawable.act_share, onShare))
         add(Act("详情", com.panclone.app.R.drawable.act_detail, onDetail))
         add(Act("重命名", com.panclone.app.R.drawable.act_rename, onRename))

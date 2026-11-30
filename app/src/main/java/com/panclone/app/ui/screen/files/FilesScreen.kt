@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.graphics.graphicsLayer
 
 import android.widget.Toast
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.geometry.Offset
@@ -1245,19 +1246,80 @@ internal fun downloadAll(ctx: android.content.Context, files: List<PanFile>) {
         return
     }
     val app = ctx.applicationContext as com.panclone.app.App
-    val dir = app.session.downloadDir.ifBlank {
-        java.io.File(ctx.getExternalFilesDir(null), "downloads").absolutePath
+    val baseDir = java.io.File(
+        app.session.downloadDir.ifBlank {
+            java.io.File(ctx.getExternalFilesDir(null), "downloads").absolutePath
+        }
+    )
+    if (!baseDir.exists() && !baseDir.mkdirs()) {
+        Toast.makeText(ctx, "无法创建下载目录：${baseDir.absolutePath}", Toast.LENGTH_LONG).show()
+        return
     }
-    val targets = files.filterNot { it.isDirectory }
-    targets.forEach { f ->
+
+    // 单独选中的文件：直接入队并启动，保持原来的即时下载体验
+    val plainFiles = files.filterNot { it.isDirectory }
+    plainFiles.forEach { f ->
         val thumb = f.thumbs?.url3?.ifBlank { null }
             ?: f.thumbs?.url2?.ifBlank { null }
             ?: f.thumbs?.url1?.ifBlank { null }
             ?: ""
-        val t = app.transfers.addDownload(f.name, f.path, f.fsId, f.size, java.io.File(dir), thumb)
+        val t = app.transfers.addDownload(f.name, f.path, f.fsId, f.size, baseDir, thumb)
         app.transfers.start(t.id)
     }
-    if (targets.isNotEmpty()) Toast.makeText(ctx, "已加入下载队列 ${targets.size} 项", Toast.LENGTH_SHORT).show()
+
+    val dirs = files.filter { it.isDirectory }
+    if (dirs.isEmpty()) {
+        if (plainFiles.isNotEmpty()) {
+            Toast.makeText(ctx, "已加入下载队列 ${plainFiles.size} 项", Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+
+    // 目录：先递归扫描远端目录树，把每个文件按原层级入队（最多 3 个任务并发）
+    Toast.makeText(ctx, "正在扫描文件夹，请稍候…", Toast.LENGTH_SHORT).show()
+    app.appScope.launch {
+        val downloader = com.panclone.app.data.DirectoryDownloader(app.api, app.transfers)
+        var totalFiles = plainFiles.size
+        var totalBytes = plainFiles.sumOf { it.size.coerceAtLeast(0) }
+        var totalDirs = 0
+        val failed = mutableListOf<String>()
+        var authFailed = false
+        for (d in dirs) {
+            val dest = uniqueDestDir(baseDir, d.name)
+            val s = downloader.enqueue(d, dest)
+            totalFiles += s.files
+            totalBytes += s.bytes
+            totalDirs += s.dirs
+            failed += s.failedDirs
+            if (s.authFailed) authFailed = true
+        }
+        val msg = buildString {
+            append("目录下载：已加入 ")
+            append(totalFiles)
+            append(" 个文件（")
+            append(com.panclone.app.util.formatSize(totalBytes))
+            append("）")
+            if (totalDirs > 0) append("，共 $totalDirs 个文件夹")
+            if (failed.isNotEmpty()) append("，${failed.size} 个目录读取失败")
+            if (authFailed) append("，登录可能已失效")
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+}
+
+/** 目录下载的本地根目录：baseDir/文件夹名，重名时追加 (1)(2)… */
+private fun uniqueDestDir(baseDir: java.io.File, name: String): java.io.File {
+    val safe = name.replace('/', '_').replace('\\', '_').trim().ifBlank { "未命名文件夹" }
+    var dir = java.io.File(baseDir, safe)
+    var i = 1
+    while (dir.exists()) {
+        dir = java.io.File(baseDir, "$safe($i)")
+        i++
+    }
+    dir.mkdirs()
+    return dir
 }
 
 /** 下拉刷新：触发距离与保持高度（px）。 */

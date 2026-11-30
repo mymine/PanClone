@@ -26,6 +26,10 @@ class App : Application() {
     lateinit var externalUploads: ExternalUploadManager
         private set
 
+    /** 与具体界面生命周期无关的长期工作（如目录下载的递归枚举），随进程存活。 */
+    val appScope: kotlinx.coroutines.CoroutineScope =
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         instance = this
