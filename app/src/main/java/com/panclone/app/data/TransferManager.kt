@@ -212,6 +212,40 @@ class TransferManager(
         jobs.remove(taskId)?.cancel()
         _tasks.value = _tasks.value.filterNot { it.id == taskId }
         persist()
+        pumpDownloads()
+    }
+
+    /**
+     * 批量删除任务（传输页长按多选）。
+     *
+     * @param deleteLocal 是否同时删除本地已下载的文件（仅 DOWNLOAD 任务；上传任务的 localPath
+     *                    是用户原始文件，永不在这个入口删除）。
+     * 未完成的下载分片 `.part` 无论是否勾选都会清理，避免残留占用空间。
+     */
+    fun removeMany(ids: Collection<String>, deleteLocal: Boolean = false) {
+        if (ids.isEmpty()) return
+        val idSet = ids.toSet()
+        val removed = _tasks.value.filter { it.id in idSet }
+        idSet.forEach { jobs.remove(it)?.cancel() }
+        _tasks.value = _tasks.value.filterNot { it.id in idSet }
+        persist()
+        pumpDownloads()
+
+        val downloads = removed.filter { it.kind == TransferKind.DOWNLOAD && it.localPath.isNotBlank() }
+        if (deleteLocal) {
+            downloads.forEach { t ->
+                runCatching { File(t.localPath).delete() }
+            }
+        }
+        // 取消的协程可能还在写分片，稍等再清理
+        if (downloads.isNotEmpty()) {
+            scope.launch {
+                delay(500)
+                downloads.forEach { t ->
+                    runCatching { File(t.localPath + ".part").delete() }
+                }
+            }
+        }
     }
 
     fun clearFinished() {

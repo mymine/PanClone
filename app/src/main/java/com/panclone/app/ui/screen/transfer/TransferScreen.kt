@@ -3,8 +3,11 @@ package com.panclone.app.ui.screen.transfer
 import android.widget.Toast
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -24,17 +28,25 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,11 +129,26 @@ fun TransferScreen() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TransferList(tasks: List<TransferTask>) {
     val colors = LocalAppColors.current
     val active = tasks.filter { it.state != TransferState.DONE }
     val done = tasks.filter { it.state == TransferState.DONE }
+
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleteLocal by remember { mutableStateOf(false) }
+
+    // 任务列表变化（删除完成/被外部清理）时，收敛选区；空列表直接退出多选
+    LaunchedEffect(tasks) {
+        if (selecting) {
+            val ids = tasks.map { it.id }.toSet()
+            selected = selected intersect ids
+            if (tasks.isEmpty()) { selecting = false; selected = emptySet() }
+        }
+    }
 
     if (tasks.isEmpty()) {
         Column(
@@ -134,18 +161,184 @@ private fun TransferList(tasks: List<TransferTask>) {
         return
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (active.isNotEmpty()) {
-            item { GroupHead("进行中", active.size, active.count { it.state == TransferState.PAUSED }) }
-            items(active, key = { it.id }) { TaskCard(it) }
+    Column(Modifier.fillMaxSize()) {
+        if (selecting) {
+            SelectionHeader(
+                count = selected.size,
+                allSelected = selected.size == tasks.size,
+                onToggleAll = {
+                    selected = if (selected.size == tasks.size) emptySet() else tasks.map { it.id }.toSet()
+                },
+                onCancel = { selecting = false; selected = emptySet() },
+            )
         }
-        if (done.isNotEmpty()) {
-            // 已完成组内：最后完成的在最上面
-            val doneSorted = done.sortedByDescending { it.doneAt }
-            item { GroupHead("已完成", doneSorted.size, 0) }
-            items(doneSorted, key = { it.id }) { TaskCard(it) }
+
+        LazyColumn(Modifier.weight(1f)) {
+            if (active.isNotEmpty()) {
+                item { GroupHead("进行中", active.size, active.count { it.state == TransferState.PAUSED }) }
+                items(active, key = { it.id }) { task ->
+                    TaskCard(
+                        task = task,
+                        selecting = selecting,
+                        selected = task.id in selected,
+                        onLongPress = {
+                            if (!selecting) {
+                                selecting = true
+                                selected = setOf(task.id)
+                            }
+                        },
+                        onToggle = {
+                            selected = if (task.id in selected) selected - task.id else selected + task.id
+                        },
+                    )
+                }
+            }
+            if (done.isNotEmpty()) {
+                // 已完成组内：最后完成的在最上面
+                val doneSorted = done.sortedByDescending { it.doneAt }
+                item { GroupHead("已完成", doneSorted.size, 0) }
+                items(doneSorted, key = { it.id }) { task ->
+                    TaskCard(
+                        task = task,
+                        selecting = selecting,
+                        selected = task.id in selected,
+                        onLongPress = {
+                            if (!selecting) {
+                                selecting = true
+                                selected = setOf(task.id)
+                            }
+                        },
+                        onToggle = {
+                            selected = if (task.id in selected) selected - task.id else selected + task.id
+                        },
+                    )
+                }
+            }
+            item { Spacer(Modifier.height(if (selecting) 96.dp else 130.dp)) }
         }
-        item { Spacer(Modifier.height(130.dp)) }
+
+        if (selecting) {
+            DeleteBar(
+                count = selected.size,
+                enabled = selected.isNotEmpty(),
+                onClick = { deleteLocal = false; confirmDelete = true },
+            )
+        }
+    }
+
+    if (confirmDelete) {
+        // 「同时删除本地文件」只对已完成的下载有意义；上传任务的 localPath 是用户原始文件，不参与删除
+        val localDownloads = tasks.filter {
+            it.id in selected && it.kind == TransferKind.DOWNLOAD && it.state == TransferState.DONE &&
+                it.localPath.isNotBlank() && java.io.File(it.localPath).exists()
+        }
+        val hasUpload = tasks.any { it.id in selected && it.kind == TransferKind.UPLOAD }
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = colors.cardBackground,
+            title = { Text("删除任务", color = colors.textPrimary) },
+            text = {
+                Column {
+                    Text(
+                        "将删除 ${selected.size} 条任务记录" +
+                            if (localDownloads.isNotEmpty() && deleteLocal) "，并删除 ${localDownloads.size} 个本地文件" else "",
+                        fontSize = 14.sp,
+                        color = colors.textSecondary,
+                    )
+                    if (localDownloads.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { deleteLocal = !deleteLocal },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = deleteLocal, onCheckedChange = { deleteLocal = it })
+                            Text(
+                                "同时删除本地已下载的文件（${localDownloads.size} 个）",
+                                fontSize = 13.sp,
+                                color = colors.textPrimary,
+                            )
+                        }
+                    }
+                    if (hasUpload) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("上传任务的本地源文件不会被删除", fontSize = 12.sp, color = colors.textTertiary)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    App.instance.transfers.removeMany(selected, deleteLocal && localDownloads.isNotEmpty())
+                    confirmDelete = false
+                    selecting = false
+                    selected = emptySet()
+                }) {
+                    Text("删除", color = colors.danger, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text("取消", color = colors.textSecondary)
+                }
+            },
+        )
+    }
+}
+
+/** 多选模式顶部条：已选数量 + 全选 / 取消 */
+@Composable
+private fun SelectionHeader(
+    count: Int,
+    allSelected: Boolean,
+    onToggleAll: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("已选 $count 项", fontSize = 13.sp, color = colors.textSecondary, modifier = Modifier.weight(1f))
+        Text(
+            if (allSelected) "取消全选" else "全选",
+            fontSize = 13.sp,
+            color = colors.accent,
+            modifier = Modifier.clickable(onClick = onToggleAll).padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+        Text(
+            "取消",
+            fontSize = 13.sp,
+            color = colors.textSecondary,
+            modifier = Modifier.clickable(onClick = onCancel).padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** 多选模式底部删除栏 */
+@Composable
+private fun DeleteBar(count: Int, enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalAppColors.current
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (enabled) colors.danger else colors.danger.copy(alpha = 0.35f))
+                .clickable(enabled = enabled, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (count > 0) "删除（$count）" else "删除",
+                color = androidx.compose.ui.graphics.Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
@@ -163,8 +356,15 @@ private fun GroupHead(title: String, count: Int, paused: Int) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TaskCard(task: TransferTask) {
+private fun TaskCard(
+    task: TransferTask,
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onLongPress: () -> Unit = {},
+    onToggle: () -> Unit = {},
+) {
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
     Column(
@@ -172,7 +372,11 @@ private fun TaskCard(task: TransferTask) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(colors.cardBackground)
+            .background(if (selected) colors.accent.copy(alpha = 0.12f) else colors.cardBackground)
+            .combinedClickable(
+                onClick = { if (selecting) onToggle() },
+                onLongClick = onLongPress,
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -195,22 +399,27 @@ private fun TaskCard(task: TransferTask) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            when (task.state) {
-                TransferState.RUNNING -> CircleBtn(Icons.Default.Pause) {
-                    App.instance.transfers.pause(task.id)
-                }
-                TransferState.PAUSED, TransferState.FAILED -> CircleBtn(Icons.Default.PlayArrow) {
-                    App.instance.transfers.resume(task.id)
-                }
-                else -> Unit
-            }
-            if (task.kind == TransferKind.DOWNLOAD && task.state == TransferState.DONE) {
+            if (selecting) {
                 Spacer(Modifier.width(6.dp))
-                CircleBtn(Icons.Default.OpenInNew) { openDownloaded(ctx, task.localPath) }
-            }
-            Spacer(Modifier.width(6.dp))
-            CircleBtn(Icons.Default.Close, tint = colors.textTertiary) {
-                App.instance.transfers.remove(task.id)
+                SelectMark(selected)
+            } else {
+                when (task.state) {
+                    TransferState.RUNNING -> CircleBtn(Icons.Default.Pause) {
+                        App.instance.transfers.pause(task.id)
+                    }
+                    TransferState.PAUSED, TransferState.FAILED -> CircleBtn(Icons.Default.PlayArrow) {
+                        App.instance.transfers.resume(task.id)
+                    }
+                    else -> Unit
+                }
+                if (task.kind == TransferKind.DOWNLOAD && task.state == TransferState.DONE) {
+                    Spacer(Modifier.width(6.dp))
+                    CircleBtn(Icons.Default.OpenInNew) { openDownloaded(ctx, task.localPath) }
+                }
+                Spacer(Modifier.width(6.dp))
+                CircleBtn(Icons.Default.Close, tint = colors.textTertiary) {
+                    App.instance.transfers.remove(task.id)
+                }
             }
         }
         if (task.state != TransferState.DONE) {
@@ -332,6 +541,32 @@ private fun statusText(t: TransferTask): String = when (t.state) {
     TransferState.PAUSED -> "已暂停 · ${formatSize(t.done)} / ${formatSize(t.size)}"
     TransferState.DONE -> "已完成 · ${formatSize(t.size)}"
     TransferState.FAILED -> "失败：${t.error}"
+}
+
+@Composable
+private fun SelectMark(selected: Boolean) {
+    val colors = LocalAppColors.current
+    Box(
+        Modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(if (selected) colors.accent else androidx.compose.ui.graphics.Color.Transparent)
+            .border(
+                width = 1.5.dp,
+                color = if (selected) colors.accent else colors.separator,
+                shape = CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                tint = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
 }
 
 @Composable
