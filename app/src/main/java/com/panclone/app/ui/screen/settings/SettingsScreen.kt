@@ -14,10 +14,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,8 +47,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.panclone.app.App
@@ -86,6 +92,8 @@ fun SettingsScreen(
 
     var themeMode by remember { mutableStateOf(session.themeMode) }
     var showThemeSheet by remember { mutableStateOf(false) }
+    var showDirPicker by remember { mutableStateOf(false) }
+    var downloadDir by remember { mutableStateOf(session.downloadDir) }
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 120.dp),
@@ -164,6 +172,19 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(20.dp))
 
+        // 下载
+        GroupTitle("下载")
+        GroupCard {
+            SettingRow(
+                title = "下载目录",
+                value = downloadDir,
+                showChevron = true,
+                onClick = { showDirPicker = true },
+            )
+        }
+
+        Spacer(Modifier.height(20.dp))
+
         // 回收站 / 分享记录
         GroupTitle("管理")
         GroupCard {
@@ -204,6 +225,150 @@ fun SettingsScreen(
         )
     }
 
+    if (showDirPicker) {
+        DownloadDirDialog(
+            initialDir = downloadDir,
+            onDismiss = { showDirPicker = false },
+            onPick = { picked ->
+                session.downloadDir = picked
+                downloadDir = picked
+                showDirPicker = false
+                Toast.makeText(App.instance, "下载目录已设为 $picked", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+
+}
+
+/** 下载目录选择器：列出当前目录的子文件夹逐级进入（依赖「所有文件访问」权限）。 */
+@Composable
+private fun DownloadDirDialog(
+    initialDir: String,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val colors = LocalAppColors.current
+    val defaultDir = android.os.Environment.getExternalStorageDirectory().absolutePath
+    var current by remember {
+        mutableStateOf(
+            initialDir.ifBlank { defaultDir }.let { p ->
+                if (java.io.File(p).isDirectory) p else defaultDir
+            }
+        )
+    }
+    val children = remember(current) {
+        runCatching {
+            java.io.File(current).listFiles()
+                ?.filter { it.isDirectory && !it.name.startsWith(".") && it.canRead() }
+                ?.sortedBy { it.name.lowercase() }
+                ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
+    val parent = remember(current) { java.io.File(current).parentFile }
+    val hasAllFiles = remember { android.os.Environment.isExternalStorageManager() }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 560.dp)
+                .clip(RoundedCornerShape(Radius.card))
+                .background(colors.cardBackground)
+                .padding(16.dp),
+        ) {
+            Text("选择下载目录", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                current,
+                fontSize = 12.sp,
+                color = colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!hasAllFiles) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "未授予「所有文件访问」权限，可能看不到或无法写入部分目录",
+                    fontSize = 11.sp,
+                    color = colors.danger,
+                    modifier = Modifier.clickable {
+                        runCatching {
+                            App.instance.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    android.net.Uri.parse("package:${App.instance.packageName}"),
+                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(Modifier.weight(1f)) {
+                if (parent != null) {
+                    item(key = "..") {
+                        DirRow("..（上一级）") { current = parent.absolutePath }
+                    }
+                }
+                items(children, key = { it.absolutePath }) { d ->
+                    DirRow(d.name) { current = d.absolutePath }
+                }
+                if (children.isEmpty() && parent == null) {
+                    item(key = "empty") {
+                        Text("没有可访问的子文件夹", fontSize = 13.sp, color = colors.textTertiary)
+                    }
+                }
+                item(key = "default") {
+                    DirRow("恢复默认目录（$defaultDir）") { onPick(defaultDir) }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "取消",
+                    fontSize = 15.sp,
+                    color = colors.textSecondary,
+                    modifier = Modifier.clickable(onClick = onDismiss).padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+                Text(
+                    "使用此文件夹",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.accent,
+                    modifier = Modifier.clickable { onPick(current) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirRow(name: String, onClick: () -> Unit) {
+    val colors = LocalAppColors.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painterResource(R.drawable.fitype_icon_tsbg_folder),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            name,
+            fontSize = 14.sp,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -243,6 +408,7 @@ private fun SettingRow(
     title: String,
     value: String,
     showChevron: Boolean,
+    valueMaxLines: Int = 1,
     onClick: () -> Unit,
 ) {
     val colors = LocalAppColors.current
@@ -263,7 +429,14 @@ private fun SettingRow(
     ) {
         Text(title, fontSize = 17.sp, color = colors.textPrimary, modifier = Modifier.weight(1f))
         if (value.isNotBlank()) {
-            Text(value, fontSize = 17.sp, color = colors.textSecondary)
+            Text(
+                value,
+                fontSize = 17.sp,
+                color = colors.textSecondary,
+                maxLines = valueMaxLines,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 220.dp),
+            )
         }
         if (showChevron) {
             Icon(

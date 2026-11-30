@@ -140,6 +140,8 @@ private fun TransferList(tasks: List<TransferTask>) {
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var deleteLocal by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var clearDeleteLocal by remember { mutableStateOf(false) }
 
     // 任务列表变化（删除完成/被外部清理）时，收敛选区；空列表直接退出多选
     LaunchedEffect(tasks) {
@@ -196,7 +198,15 @@ private fun TransferList(tasks: List<TransferTask>) {
             if (done.isNotEmpty()) {
                 // 已完成组内：最后完成的在最上面
                 val doneSorted = done.sortedByDescending { it.doneAt }
-                item { GroupHead("已完成", doneSorted.size, 0) }
+                item {
+                    GroupHead(
+                        "已完成",
+                        doneSorted.size,
+                        0,
+                        actionLabel = if (doneSorted.isNotEmpty()) "清空" else null,
+                        onAction = { confirmClear = true },
+                    )
+                }
                 items(doneSorted, key = { it.id }) { task ->
                     TaskCard(
                         task = task,
@@ -233,58 +243,107 @@ private fun TransferList(tasks: List<TransferTask>) {
                 it.localPath.isNotBlank() && java.io.File(it.localPath).exists()
         }
         val hasUpload = tasks.any { it.id in selected && it.kind == TransferKind.UPLOAD }
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            containerColor = colors.cardBackground,
-            title = { Text("删除任务", color = colors.textPrimary) },
-            text = {
-                Column {
-                    Text(
-                        "将删除 ${selected.size} 条任务记录" +
-                            if (localDownloads.isNotEmpty() && deleteLocal) "，并删除 ${localDownloads.size} 个本地文件" else "",
-                        fontSize = 14.sp,
-                        color = colors.textSecondary,
-                    )
-                    if (localDownloads.isNotEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { deleteLocal = !deleteLocal },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = deleteLocal, onCheckedChange = { deleteLocal = it })
-                            Text(
-                                "同时删除本地已下载的文件（${localDownloads.size} 个）",
-                                fontSize = 13.sp,
-                                color = colors.textPrimary,
-                            )
-                        }
-                    }
-                    if (hasUpload) {
-                        Spacer(Modifier.height(6.dp))
-                        Text("上传任务的本地源文件不会被删除", fontSize = 12.sp, color = colors.textTertiary)
-                    }
-                }
+        DeleteConfirmDialog(
+            title = "删除任务",
+            count = selected.size,
+            localCount = localDownloads.size,
+            hasUpload = hasUpload,
+            deleteLocal = deleteLocal,
+            onToggleLocal = { deleteLocal = it },
+            onConfirm = {
+                App.instance.transfers.removeMany(selected, deleteLocal && localDownloads.isNotEmpty())
+                confirmDelete = false
+                selecting = false
+                selected = emptySet()
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    App.instance.transfers.removeMany(selected, deleteLocal && localDownloads.isNotEmpty())
-                    confirmDelete = false
-                    selecting = false
-                    selected = emptySet()
-                }) {
-                    Text("删除", color = colors.danger, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) {
-                    Text("取消", color = colors.textSecondary)
-                }
-            },
+            onDismiss = { confirmDelete = false },
         )
     }
+
+    if (confirmClear) {
+        val localDownloads = tasks.count {
+            it.kind == TransferKind.DOWNLOAD && it.state == TransferState.DONE &&
+                it.localPath.isNotBlank() && java.io.File(it.localPath).exists()
+        }
+        val finishedCount = tasks.count {
+            it.state == TransferState.DONE || it.state == TransferState.FAILED
+        }
+        DeleteConfirmDialog(
+            title = "清空已完成",
+            count = finishedCount,
+            localCount = localDownloads,
+            hasUpload = tasks.any { it.kind == TransferKind.UPLOAD },
+            deleteLocal = clearDeleteLocal,
+            onToggleLocal = { clearDeleteLocal = it },
+            onConfirm = {
+                App.instance.transfers.clearFinished(clearDeleteLocal && localDownloads > 0)
+                confirmClear = false
+                clearDeleteLocal = false
+            },
+            onDismiss = { confirmClear = false; clearDeleteLocal = false },
+        )
+    }
+}
+
+/** 删除 / 清空 共用确认弹窗：可勾选同时删除本地已下载文件 */
+@Composable
+private fun DeleteConfirmDialog(
+    title: String,
+    count: Int,
+    localCount: Int,
+    hasUpload: Boolean,
+    deleteLocal: Boolean,
+    onToggleLocal: (Boolean) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalAppColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.cardBackground,
+        title = { Text(title, color = colors.textPrimary) },
+        text = {
+            Column {
+                Text(
+                    "将删除 $count 条任务记录" +
+                        if (localCount > 0 && deleteLocal) "，并删除 $localCount 个本地文件" else "",
+                    fontSize = 14.sp,
+                    color = colors.textSecondary,
+                )
+                if (localCount > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onToggleLocal(!deleteLocal) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = deleteLocal, onCheckedChange = onToggleLocal)
+                        Text(
+                            "同时删除本地已下载的文件（$localCount 个）",
+                            fontSize = 13.sp,
+                            color = colors.textPrimary,
+                        )
+                    }
+                }
+                if (hasUpload) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("上传任务的本地源文件不会被删除", fontSize = 12.sp, color = colors.textTertiary)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("删除", color = colors.danger, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = colors.textSecondary)
+            }
+        },
+    )
 }
 
 /** 多选模式顶部条：已选数量 + 全选 / 取消 */
@@ -343,7 +402,13 @@ private fun DeleteBar(count: Int, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GroupHead(title: String, count: Int, paused: Int) {
+private fun GroupHead(
+    title: String,
+    count: Int,
+    paused: Int,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     val colors = LocalAppColors.current
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 8.dp),
@@ -352,6 +417,18 @@ private fun GroupHead(title: String, count: Int, paused: Int) {
         Text("$title（$count）", fontSize = 13.sp, color = colors.textSecondary)
         if (paused > 0) {
             Text("  · $paused 个已暂停", fontSize = 12.sp, color = colors.textTertiary)
+        }
+        Spacer(Modifier.weight(1f))
+        if (actionLabel != null && onAction != null) {
+            Text(
+                actionLabel,
+                fontSize = 13.sp,
+                color = colors.accent,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
     }
 }

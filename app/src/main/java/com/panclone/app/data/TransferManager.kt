@@ -248,9 +248,31 @@ class TransferManager(
         }
     }
 
-    fun clearFinished() {
-        _tasks.value = _tasks.value.filterNot { it.state == TransferState.DONE || it.state == TransferState.FAILED }
+    /**
+     * 清空已完成 / 失败的任务。
+     * @param deleteLocal 是否同时删除本地已下载的文件（仅 DOWNLOAD）；.part 分片始终清理。
+     */
+    fun clearFinished(deleteLocal: Boolean = false) {
+        val finished = _tasks.value.filter {
+            it.state == TransferState.DONE || it.state == TransferState.FAILED
+        }
+        val downloads = finished.filter { it.kind == TransferKind.DOWNLOAD && it.localPath.isNotBlank() }
+        _tasks.value = _tasks.value.filterNot {
+            it.state == TransferState.DONE || it.state == TransferState.FAILED
+        }
         persist()
+        if (deleteLocal) {
+            downloads.filter { it.state == TransferState.DONE }.forEach { t ->
+                runCatching { File(t.localPath).delete() }
+            }
+        }
+        if (downloads.isNotEmpty()) {
+            scope.launch {
+                delay(500)
+                downloads.forEach { t -> runCatching { File(t.localPath + ".part").delete() } }
+            }
+        }
+        pumpDownloads()
     }
 
     /**
