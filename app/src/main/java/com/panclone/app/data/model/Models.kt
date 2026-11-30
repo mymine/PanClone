@@ -272,6 +272,10 @@ data class VerifyApiResponse(
     @SerialName("data") val data: VerifyMethods? = null,
     @SerialName("forgot") val forgot: String = "",
     @SerialName("ppAuthName") val ppAuthName: String = "",
+    /** 本轮验证会话票据：send / check 都用它作 authtoken */
+    @SerialName("verifytoken") val verifytoken: String = "",
+    @SerialName("authsid") val authsid: String = "",
+    @SerialName("token") val token: String = "",
 ) {
     val isSuccess: Boolean get() = errno == 110000 || errno == 0
 }

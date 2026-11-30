@@ -659,11 +659,16 @@ class PanApi(private val cookieProvider: () -> String) {
                 "subpro" to "netdisk_web",
             ),
         )
-        return parse<VerifyApiResponse>(cleanJsonp(text))
-            ?: VerifyApiResponse(errno = -1, msg = "获取验证方式失败")
+        val cleaned = cleanJsonp(text)
+        val resp = parse<VerifyApiResponse>(cleaned)
+            ?: return VerifyApiResponse(errno = -1, msg = "获取验证方式失败")
+        // getapi 会签发本轮的 verifytoken，send/check 必须用它作 authtoken，
+        // 否则短信挂在 A 会话、校验落到 B 会话，服务端只会回“验证码错误”。
+        val vt = resp.verifytoken.ifBlank { pickString(cleaned, "verifytoken") }
+        return resp.copy(verifytoken = vt)
     }
 
-    /** 发送短信验证码到绑定手机（type=mobile）。 */
+    /** 发送短信验证码到绑定手机（type=mobile）。authtoken 优先用 getapi 返回的 verifytoken。 */
     suspend fun verifySendSms(token: String, authAction: String = "recyclebin"): VerifyActionResponse {
         val text = passportGet(
             "$PASSPORT/v2/sapi/authwidgetverify",
@@ -682,29 +687,39 @@ class PanApi(private val cookieProvider: () -> String) {
             ?: VerifyActionResponse(errno = -1, msg = "发送验证码失败")
     }
 
-    /** 取 RSA 公钥（短信验证码需加密提交）。 */
+    /** 取 RSA 公钥（短信验证码需加密提交）。pubkey 用于加密，key 作为 rsakey 回传。 */
     suspend fun verifyPublicKey(): VerifyPublicKey {
         val text = passportGet("$PASSPORT/v2/getpublickey", mapOf("jsonp" to "1"))
-        return parse<VerifyPublicKey>(cleanJsonp(text)) ?: VerifyPublicKey()
+        val cleaned = cleanJsonp(text)
+        val parsed = parse<VerifyPublicKey>(cleaned) ?: VerifyPublicKey()
+        val pub = parsed.pubkey.ifBlank { pickString(cleaned, "pubkey") }
+        val kid = parsed.key.ifBlank { pickString(cleaned, "key") }
+        return parsed.copy(pubkey = pub, key = kid)
     }
 
-    /** 提交短信验证码（vcode 需 RSA 加密）。errno=110000 成功。 */
-    /** check 只传 vcode/rsakey，不能传 authAction（网页 _submit_vcode 同样不传，传了会 62004）。 */
-    suspend fun verifyCheckSms(token: String, encryptedVcode: String, rsakey: String): VerifyActionResponse {
-        val text = passportGet(
-            "$PASSPORT/v2/sapi/authwidgetverify",
-            mapOf(
-                "action" to "check",
-                "type" to "mobile",
-                "authtoken" to token,
-                "vcode" to encryptedVcode,
-                "rsakey" to rsakey,
-                "jsonp" to "1",
-                "apiver" to "v3",
-                "tpl" to "netdisk",
-                "subpro" to "netdisk_web",
-            ),
+    /**
+     * 提交短信验证码（vcode 需 RSA 加密）。errno=110000 成功。
+     * authAction 留空时按网页 _submit_vcode 的参数形态提交（不带 authAction，带了容易 62004）。
+     */
+    suspend fun verifyCheckSms(
+        token: String,
+        encryptedVcode: String,
+        rsakey: String,
+        authAction: String = "",
+    ): VerifyActionResponse {
+        val params = mutableMapOf(
+            "action" to "check",
+            "type" to "mobile",
+            "authtoken" to token,
+            "vcode" to encryptedVcode,
+            "rsakey" to rsakey,
+            "jsonp" to "1",
+            "apiver" to "v3",
+            "tpl" to "netdisk",
+            "subpro" to "netdisk_web",
         )
+        if (authAction.isNotBlank()) params["authAction"] = authAction
+        val text = passportGet("$PASSPORT/v2/sapi/authwidgetverify", params)
         return parse<VerifyActionResponse>(cleanJsonp(text))
             ?: VerifyActionResponse(errno = -1, msg = "验证失败")
     }

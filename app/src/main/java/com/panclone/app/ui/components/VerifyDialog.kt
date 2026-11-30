@@ -70,6 +70,7 @@ fun VerifyDialog(
     var phone by remember { mutableStateOf("") }
     var authAction by remember { mutableStateOf("recyclebin") }
     var code by remember { mutableStateOf("") }
+    var verifyToken by remember { mutableStateOf("") }
     val tokenState = remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -89,14 +90,18 @@ fun VerifyDialog(
         step = "正在查询验证方式…"
         val apiResp = api.verifyGetApi(vars.token)
         if (!apiResp.isSuccess) {
-            error = apiResp.msg.ifBlank { "验证方式查询失败（${apiResp.errno}）" }; busy = false; return
+            error = "验证方式查询失败 errno=${apiResp.errno} ${apiResp.msg}".trim()
+            busy = false; return
         }
         authAction = apiResp.ppAuthName.ifBlank { "recyclebin" }
+        // getapi 签发的 verifytoken 才是本轮会话票据；没有才退回 template 的 token
+        verifyToken = apiResp.verifytoken
         phone = apiResp.data?.mobile ?: apiResp.data?.originalMobile ?: ""
         step = "正在发送短信验证码…"
-        val sendResp = api.verifySendSms(vars.token, authAction)
+        val sendResp = api.verifySendSms(verifyToken.ifBlank { vars.token }, authAction)
         if (!sendResp.isSuccess) {
-            error = sendResp.msg.ifBlank { "验证码发送失败（${sendResp.errno}）" }; busy = false; return
+            error = "验证码发送失败 errno=${sendResp.errno} ${sendResp.msg}".trim()
+            busy = false; return
         }
         countdown = 60
         canResend = false
@@ -123,20 +128,42 @@ fun VerifyDialog(
             step = "正在校验…"
             val pk = api.verifyPublicKey()
             if (pk.pubkey.isBlank() || pk.key.isBlank()) {
-                error = "获取加密密钥失败"; busy = false; return@launch
+                error = "获取加密密钥失败（pubkey/key 为空）"
+                busy = false; return@launch
             }
             val encrypted = api.rsaEncrypt(code, pk.pubkey)
             if (encrypted.isBlank()) {
-                error = "验证码加密失败"; busy = false; return@launch
+                error = "验证码加密失败（公钥格式异常）"
+                busy = false; return@launch
             }
-            val check = api.verifyCheckSms(tokenState.value, encrypted, pk.key)
-            if (!check.isSuccess) {
-                error = check.msg.ifBlank { "验证码错误（${check.errno}）" }; busy = false; return@launch
+
+            // 依次尝试，直到服务端接受：票据优先用 verifytoken；rsakey 两种语义各试一次
+            val authTokens = listOf(verifyToken, tokenState.value).filter { it.isNotBlank() }.distinct()
+            val rsaKeys = listOf(pk.key, pk.pubkey).distinct()
+            var last = com.panclone.app.data.model.VerifyActionResponse(errno = -1, msg = "验证失败")
+            var ok = false
+            for (tk in authTokens) {
+                for (rk in rsaKeys) {
+                    last = api.verifyCheckSms(tk, encrypted, rk)
+                    if (last.isSuccess) { ok = true; break }
+                }
+                if (ok) break
+            }
+            if (!ok) {
+                // 最后一次尝试带上 authAction（部分账号需要把校验绑定到 recyclebin 场景）
+                last = api.verifyCheckSms(authTokens.firstOrNull().orEmpty(), encrypted, pk.key, authAction)
+                ok = last.isSuccess
+            }
+            if (!ok) {
+                error = "验证失败 errno=${last.errno} ${last.msg}".trim()
+                step = "校验未通过"
+                busy = false; return@launch
             }
             step = "正在写入验证状态…"
             val commit = api.verifyCommitAuth()
             if (commit.errno != 0) {
-                error = commit.showMsg.ifBlank { "验证状态写入失败" }; busy = false; return@launch
+                error = "验证状态写入失败 errno=${commit.errno} ${commit.showMsg}".trim()
+                busy = false; return@launch
             }
             busy = false
             android.widget.Toast.makeText(ctx, "验证成功，正在重试操作", android.widget.Toast.LENGTH_SHORT).show()
