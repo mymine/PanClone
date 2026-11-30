@@ -142,6 +142,8 @@ private fun TransferList(tasks: List<TransferTask>) {
     var deleteLocal by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var clearDeleteLocal by remember { mutableStateOf(false) }
+    var singleDelete by remember { mutableStateOf<TransferTask?>(null) }
+    var singleDeleteLocal by remember { mutableStateOf(false) }
 
     // 任务列表变化（删除完成/被外部清理）时，收敛选区；空列表直接退出多选
     LaunchedEffect(tasks) {
@@ -192,6 +194,10 @@ private fun TransferList(tasks: List<TransferTask>) {
                         onToggle = {
                             selected = if (task.id in selected) selected - task.id else selected + task.id
                         },
+                        onDelete = {
+                            singleDeleteLocal = false
+                            singleDelete = task
+                        },
                     )
                 }
             }
@@ -220,6 +226,10 @@ private fun TransferList(tasks: List<TransferTask>) {
                         },
                         onToggle = {
                             selected = if (task.id in selected) selected - task.id else selected + task.id
+                        },
+                        onDelete = {
+                            singleDeleteLocal = false
+                            singleDelete = task
                         },
                     )
                 }
@@ -281,6 +291,25 @@ private fun TransferList(tasks: List<TransferTask>) {
                 clearDeleteLocal = false
             },
             onDismiss = { confirmClear = false; clearDeleteLocal = false },
+        )
+    }
+
+    singleDelete?.let { task ->
+        val localExists = task.kind == TransferKind.DOWNLOAD && task.state == TransferState.DONE &&
+            task.localPath.isNotBlank() && java.io.File(task.localPath).exists()
+        DeleteConfirmDialog(
+            title = "删除任务",
+            count = 1,
+            localCount = if (localExists) 1 else 0,
+            hasUpload = task.kind == TransferKind.UPLOAD,
+            deleteLocal = singleDeleteLocal,
+            onToggleLocal = { singleDeleteLocal = it },
+            onConfirm = {
+                App.instance.transfers.removeMany(listOf(task.id), singleDeleteLocal && localExists)
+                singleDelete = null
+                singleDeleteLocal = false
+            },
+            onDismiss = { singleDelete = null; singleDeleteLocal = false },
         )
     }
 }
@@ -441,6 +470,7 @@ private fun TaskCard(
     selected: Boolean = false,
     onLongPress: () -> Unit = {},
     onToggle: () -> Unit = {},
+    onDelete: () -> Unit = {},
 ) {
     val colors = LocalAppColors.current
     val ctx = LocalContext.current
@@ -494,9 +524,7 @@ private fun TaskCard(
                     CircleBtn(Icons.Default.OpenInNew) { openDownloaded(ctx, task.localPath) }
                 }
                 Spacer(Modifier.width(6.dp))
-                CircleBtn(Icons.Default.Close, tint = colors.textTertiary) {
-                    App.instance.transfers.remove(task.id)
-                }
+                CircleBtn(Icons.Default.Close, tint = colors.textTertiary, onClick = onDelete)
             }
         }
         if (task.state != TransferState.DONE) {
