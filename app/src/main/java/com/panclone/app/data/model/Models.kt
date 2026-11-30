@@ -112,6 +112,34 @@ data class SimpleResponse(
     @SerialName("taskid") val taskId: Long = 0,
 )
 
+// ---------------- 外部分享链接（/share/list 等） ----------------
+
+@Serializable
+data class ShareFile(
+    @SerialName("fs_id") val fsId: Long = 0,
+    @SerialName("path") val path: String = "",
+    @SerialName("server_filename") val name: String = "",
+    @SerialName("size") val size: Long = 0,
+    @SerialName("isdir") val isDir: Int = 0,
+    @SerialName("category") val category: Int = 0,
+    @SerialName("md5") val md5: String = "",
+    @SerialName("server_mtime") val mtime: Long = 0,
+    @SerialName("thumbs") val thumbs: Thumbs? = null,
+) {
+    val isDirectory: Boolean get() = isDir == 1
+}
+
+@Serializable
+data class ShareListResponse(
+    @SerialName("errno") val errno: Int = -1,
+    @SerialName("list") val list: List<ShareFile> = emptyList(),
+    @SerialName("shareid") val shareId: Long = 0,
+    @SerialName("uk") val uk: Long = 0,
+    @SerialName("sign") val sign: String = "",
+    @SerialName("timestamp") val timestamp: Long = 0,
+    @SerialName("show_msg") val showMsg: String = "",
+)
+
 @Serializable
 enum class TransferState { PENDING, RUNNING, PAUSED, DONE, FAILED }
 
@@ -128,6 +156,8 @@ data class TransferTask(
     val size: Long = 0,
     val thumb: String = "",
     val directUrl: String = "",
+    /** 分享直链专用：BDUSS+BDCLND Cookie，普通下载为空 */
+    val cookies: String = "",
     val sourceUri: String = "",
     val done: Long = 0,
     val doneAt: Long = 0,

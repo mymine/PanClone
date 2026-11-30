@@ -125,6 +125,8 @@ class TransferManager(
         size: Long,
         localDir: File,
         thumb: String = "",
+        cookies: String = "",
+        queue: Boolean = false,
     ): TransferTask {
         val dir = if (localDir.exists() || localDir.mkdirs()) localDir
         else File(context.filesDir, "downloads").apply { mkdirs() }
@@ -137,9 +139,11 @@ class TransferManager(
             size = size,
             thumb = thumb,
             directUrl = url,
+            cookies = cookies,
         )
         _tasks.value = _tasks.value + task
         persist()
+        if (queue) pumpDownloads()
         return task
     }
 
@@ -332,6 +336,7 @@ class TransferManager(
                     .header("User-Agent", PanApi.UA_PCS)
                     .header("Accept-Encoding", "identity")
                     .header("Range", "bytes=$off-${off + span - 1}")
+                    .apply { if (task.cookies.isNotBlank()) header("Cookie", task.cookies) }
                     .build()
                 api.downloadClient.newCall(req).execute().use { resp ->
                     if (resp.code == 416) return@withContext ChunkRes(off, ByteArray(0), null)

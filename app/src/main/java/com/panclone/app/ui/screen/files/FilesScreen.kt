@@ -56,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Sort
@@ -125,6 +126,7 @@ fun FilesScreen(
     var deleteTargets by remember { mutableStateOf<List<PanFile>>(emptyList()) }
     var showSort by remember { mutableStateOf(false) }
     var keyword by remember { mutableStateOf("") }
+    var showShareLink by remember { mutableStateOf(false) }
 
     // 两种展示方式各自保存滚动位置，并共用同一 backdrop 捕获层。
     val listState = rememberLazyListState()
@@ -415,6 +417,21 @@ fun FilesScreen(
                         }
                     }
                     Spacer(Modifier.width(8.dp))
+                    // 分享链接：读取剪贴板识别，支持转存/下载
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable { showShareLink = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Link,
+                            contentDescription = "分享链接",
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                     // 排序
                     Box(
                         Modifier
@@ -554,6 +571,14 @@ fun FilesScreen(
             count = dirPickState.files.size,
             onDismiss = { vm.closeDirPicker() },
             onPick = { dest -> vm.confirmDirPicker(dest) },
+        )
+    }
+
+    // 分享链接：转存/下载全屏浮层
+    if (showShareLink) {
+        com.panclone.app.ui.screen.shlink.ShareLinkScreen(
+            onClose = { showShareLink = false },
+            onTransferDone = { vm.refresh() },
         )
     }
 }
