@@ -68,11 +68,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, TEXT, AUDIO, LOCAL_PICKER, RECYCLE, MYSHARE }
+private enum class Screen { LOGIN, MAIN, PLAYER, PREVIEW, TEXT, AUDIO, ARCHIVE, LOCAL_PICKER, RECYCLE, MYSHARE }
 
 private val VIDEO_EXTS = setOf("mp4", "mkv", "avi", "mov", "flv", "ts", "webm", "m4v", "3gp", "rmvb", "wmv")
 private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
 private val AUDIO_EXTS = setOf("mp3", "flac", "aac", "wav", "m4a", "ogg", "ape", "opus", "wma")
+private val ARCHIVE_EXTS = setOf("zip", "jar", "apk", "cbz", "epub", "xpi", "whl", "aar")
 private val TEXT_EXTS = setOf(
     "txt", "md", "markdown", "js", "mjs", "cjs", "ts", "tsx", "css", "scss", "less",
     "php", "html", "htm", "xml", "json", "yaml", "yml", "log", "ini", "conf", "sh",
@@ -126,7 +127,7 @@ fun AppRoot(
     val playbackArtwork by AudioPlaybackManager.artwork.collectAsState()
     val pendingExternalUpload by App.instance.externalUploads.pending.collectAsState()
 
-    BackHandler(enabled = screen == Screen.PREVIEW || screen == Screen.TEXT || screen == Screen.AUDIO || screen == Screen.RECYCLE || screen == Screen.MYSHARE) {
+    BackHandler(enabled = screen == Screen.PREVIEW || screen == Screen.TEXT || screen == Screen.AUDIO || screen == Screen.ARCHIVE || screen == Screen.RECYCLE || screen == Screen.MYSHARE) {
         screen = Screen.MAIN
     }
 
@@ -160,7 +161,7 @@ fun AppRoot(
                 screen = Screen.MAIN
             },
         )
-        Screen.MAIN, Screen.AUDIO, Screen.PREVIEW, Screen.TEXT, Screen.PLAYER -> {
+        Screen.MAIN, Screen.AUDIO, Screen.PREVIEW, Screen.TEXT, Screen.ARCHIVE, Screen.PLAYER -> {
             val stateHolder = rememberSaveableStateHolder()
             val pageBackdrop = rememberLayerBackdrop()
             val filesVm: FilesViewModel = viewModel()
@@ -193,7 +194,7 @@ fun AppRoot(
                                 vm = filesVm,
                                 backdrop = pageBackdrop,
                                 onFabVisibility = { show -> fabShown = show },
-                                previewing = screen == Screen.PREVIEW || screen == Screen.PLAYER,
+                                previewing = screen == Screen.PREVIEW || screen == Screen.PLAYER || screen == Screen.ARCHIVE,
                                 onUpload = openUploadPicker,
                                 onOpenFile = { file, siblings ->
                                     val ext = file.name.substringAfterLast('.', "").lowercase()
@@ -213,6 +214,10 @@ fun AppRoot(
                                         ext in TEXT_EXTS -> {
                                             current = file
                                             screen = Screen.TEXT
+                                        }
+                                        ext in ARCHIVE_EXTS -> {
+                                            current = file
+                                            screen = Screen.ARCHIVE
                                         }
                                         ext in AUDIO_EXTS -> {
                                             previewItems = siblings.filter {
@@ -372,6 +377,14 @@ fun AppRoot(
                     if (screen == Screen.TEXT) {
                         current?.let { f ->
                             com.panclone.app.ui.screen.preview.TextPreviewScreen(
+                                file = f,
+                                onBack = { screen = Screen.MAIN },
+                            )
+                        }
+                    }
+                    if (screen == Screen.ARCHIVE) {
+                        current?.let { f ->
+                            com.panclone.app.ui.screen.preview.ArchivePreviewScreen(
                                 file = f,
                                 onBack = { screen = Screen.MAIN },
                             )

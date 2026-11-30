@@ -1442,6 +1442,19 @@ class PanApi(private val cookieProvider: () -> String) {
             }.getOrNull()
         }
 
+    /** 压缩包预览：取 PCS 直链，构造能用 Range 分片读取的远端 ZIP 读取器。 */
+    suspend fun zipReader(path: String, size: Long): com.panclone.app.data.ZipRemote? =
+        withContext(Dispatchers.IO) {
+            val url = locatedownload(path)
+            if (url.isBlank()) return@withContext null
+            com.panclone.app.data.ZipRemote(
+                client = client,
+                url = url,
+                sizeHint = size,
+                headers = mapOf("User-Agent" to UA_PCS, "Cookie" to auth()),
+            )
+        }
+
     /** 优先 UTF-8，出现大量替换符就按 GBK 再解一次（很多老 txt 是 GBK）。 */
     private fun decodeText(bytes: ByteArray): String {
         val utf8 = String(bytes, Charsets.UTF_8)
