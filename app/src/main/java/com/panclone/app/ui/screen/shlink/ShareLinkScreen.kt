@@ -62,19 +62,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 分享链接页：从剪贴板/输入框识别百度网盘分享链接（含提取码），
- * 校验后浏览分享目录树，支持勾选文件/子目录 → 转存到指定网盘目录 或 直接下载。
+ * 校验后浏览分享目录树，支持勾选文件/子目录 → 转存到指定网盘目录 或 转存后再下载到本地。
+ *
+ * 链路对齐网页版：/s/1<surl> 页面抓 shareid+uk → /share/verify 换 randsk →
+ * /share/list 列目录 → /share/transfer 转存 → 转存成功后从自己网盘 /api/list 取文件入下载队列。
  */
 private data class ShareSession(
     val surl: String,
-    val bdclnd: String,
+    val randsk: String,
     var shareId: Long,
     var uk: Long,
-    var sign: String,
-    var timestamp: Long,
-    val sekey: String,
+    var bdstoken: String,
 )
 
 private enum class Phase { INPUT, BROWSE }
@@ -103,7 +107,7 @@ fun ShareLinkScreen(
     var showDirPicker by remember { mutableStateOf(false) }
     var loadingList by remember { mutableStateOf(false) }
 
-    fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+    fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
 
     fun fillFrom(raw: String): Boolean {
         val p = ShareLinkParser.parse(raw) ?: return false
@@ -112,12 +116,14 @@ fun ShareLinkScreen(
         return true
     }
 
+    fun readClipboard(): String = runCatching {
+        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+        cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
+    }.getOrNull().orEmpty()
+
     // 进入页面先读剪贴板；Android 10+ 前台可读，读不到就静默
     LaunchedEffect(Unit) {
-        val raw = runCatching {
-            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-            cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
-        }.getOrNull().orEmpty()
+        val raw = readClipboard()
         if (raw.isNotBlank()) fillFrom(raw)
     }
 
@@ -125,22 +131,27 @@ fun ShareLinkScreen(
         var page = 1
         val acc = mutableListOf<ShareFile>()
         while (true) {
-            val resp = api.shareList(
-                shorturl = s.surl, dir = path, page = page, num = 100,
-                bdclnd = s.bdclnd, uk = s.uk, shareId = s.shareId, sekey = s.sekey,
-            )
-            if (resp.errno != 0) {
-                val msg = api.shareErrnoMessage(resp.errno, resp.showMsg)
-                return msg.ifBlank { "读取分享目录失败（${resp.errno}）" }
+            val resp = if (path == "/") {
+                val root = api.shareListRoot(s.surl, page, 100, s.bdstoken, s.randsk)
+                if (root.errno != 0 && s.shareId > 0) {
+                    api.shareListDir(s.uk, s.shareId, "/", page, 100, s.bdstoken, s.randsk, s.surl)
+                } else {
+                    root
+                }
+            } else {
+                api.shareListDir(s.uk, s.shareId, path, page, 100, s.bdstoken, s.randsk, s.surl)
             }
-            if (resp.sign.isNotBlank()) s.sign = resp.sign
-            if (resp.timestamp > 0) s.timestamp = resp.timestamp
+            if (resp.errno != 0) {
+                return api.shareErrnoMessage(resp.errno, resp.message)
+                    .ifBlank { "读取分享目录失败（${resp.errno}）" }
+            }
             if (resp.shareId > 0) s.shareId = resp.shareId
             if (resp.uk > 0) s.uk = resp.uk
-            acc += resp.list
-            if (resp.list.size < 100) break
+            val got = resp.list.filter { it.name.isNotBlank() }
+            acc += got
+            if (got.size < 100) break
             page++
-            if (page > 1000) break
+            if (page > 200) break
         }
         items = acc.sortedWith(compareByDescending<ShareFile> { it.isDirectory }.thenBy { it.name.lowercase() })
         dir = path
@@ -155,37 +166,40 @@ fun ShareLinkScreen(
             return
         }
         val finalPwd = parsed.pwd.ifBlank { pwd.trim() }
-        if (finalPwd.isBlank()) {
-            error = "请填写 4 位提取码"
-            return
-        }
         error = ""
         busy = true
         scope.launch {
-            val init = api.shareInit(parsed.surl, finalPwd)
-            if (init.errno != 0 || init.bdclnd.isBlank()) {
+            val pageInfo = api.sharePageInfo(parsed.surl)
+            var token = pageInfo.bdstoken
+            if (token.isBlank()) token = runCatching { api.bdstoken() }.getOrDefault("")
+            if (pageInfo.shareId <= 0 || pageInfo.uk <= 0) {
                 withContext(Dispatchers.Main) {
-                    error = init.message.ifBlank { "提取码校验失败（${init.errno}）" }
+                    error = "没能读到分享信息：链接可能已失效，或需要登录后再试"
+                    toast(error)
                     busy = false
                 }
                 return@launch
             }
-            // 新版 /share/list 必须带 uk + shareid，先从分享页抓一次
-            val info = api.sharePageInfo(parsed.surl, init.bdclnd)
-            val s = ShareSession(
-                surl = parsed.surl,
-                bdclnd = init.bdclnd,
-                shareId = info.first,
-                uk = info.second,
-                sign = "",
-                timestamp = 0,
-                sekey = init.bdclnd.removePrefix("BDCLND="),
-            )
+            var randsk = ""
+            if (finalPwd.isNotBlank()) {
+                val v = api.shareVerify(pageInfo.shareId, pageInfo.uk, finalPwd, token, parsed.surl)
+                if (v.errno != 0 || v.randsk.isBlank()) {
+                    withContext(Dispatchers.Main) {
+                        error = v.message.ifBlank { "提取码校验失败（${v.errno}）" }
+                        toast(error)
+                        busy = false
+                    }
+                    return@launch
+                }
+                randsk = v.randsk
+            }
+            val s = ShareSession(parsed.surl, randsk, pageInfo.shareId, pageInfo.uk, token)
             val msg = loadDir("/", s)
             withContext(Dispatchers.Main) {
                 busy = false
                 if (msg.isNotBlank()) {
                     error = msg
+                    toast(msg)
                 } else {
                     session = s
                     phase = Phase.BROWSE
@@ -199,33 +213,37 @@ fun ShareLinkScreen(
         val s = session ?: return
         if (selected.isEmpty()) { toast("请先勾选要转存的内容"); return }
         busy = true
+        val count = selected.size
         scope.launch {
-            val token = api.bdstoken()
             val resp = api.shareTransfer(
                 shareId = s.shareId,
-                fromUk = s.uk,
+                uk = s.uk,
                 fsIds = selected.toList(),
                 dest = dest,
-                bdstoken = token,
-                bdclnd = s.bdclnd,
-                sekey = s.sekey,
+                bdstoken = s.bdstoken,
+                randsk = s.randsk,
+                surl = s.surl,
             )
             withContext(Dispatchers.Main) {
                 busy = false
-                when {
-                    resp.errno == 0 -> {
-                        toast("已转存 ${selected.size} 项到 $dest")
-                        onTransferDone()
-                        selected = emptySet()
-                    }
-                    api.isAuthError(resp.errno) -> error = "登录已失效，请重新登录后再转存"
-                    else -> error = api.errnoMessage(resp.errno, resp.showMsg).ifBlank { "转存失败（${resp.errno}）" }
+                if (resp.errno == 0) {
+                    error = ""
+                    toast("已转存 $count 项到 $dest")
+                    onTransferDone()
+                    selected = emptySet()
+                } else {
+                    val m = api.shareErrnoMessage(resp.errno, resp.showMsg)
+                    error = m
+                    toast("转存失败：$m")
                 }
             }
         }
     }
 
-    /** 下载：选中的文件直接取分享直链入队；选中的目录递归展开后逐个入队 */
+    /**
+     * 下载：先转存到网盘临时目录 /分享下载/<时间戳>，再从自己网盘把内容递归加入下载队列。
+     * 不走分享直链——分享直链对 Cookie/签名很敏感，实测容易失败。
+     */
     fun doDownload() {
         val s = session ?: return
         if (selected.isEmpty()) { toast("请先勾选要下载的内容"); return }
@@ -233,76 +251,86 @@ fun ShareLinkScreen(
             App.instance.session.downloadDir.ifBlank {
                 File(ctx.getExternalFilesDir(null), "downloads").absolutePath
             },
-            "分享下载"
+            "分享下载",
         )
         if (!baseDir.exists()) baseDir.mkdirs()
         busy = true
-        val cookies = runCatching { "${App.instance.session.cookie}; ${s.bdclnd}" }.getOrDefault(s.bdclnd)
-        val picked = items.filter { it.fsId in selected }
         scope.launch {
+            val rootName = "分享下载"
+            runCatching { api.createFolder("/", rootName) }
+            val stamp = SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
+            val mk = api.createFolder("/$rootName", stamp)
+            if (mk.errno != 0 && mk.errno != -8) {
+                withContext(Dispatchers.Main) {
+                    busy = false
+                    error = "创建网盘临时目录失败（${mk.errno}）"
+                    toast(error)
+                }
+                return@launch
+            }
+            val staging = "/$rootName/$stamp"
+            val tr = api.shareTransfer(
+                shareId = s.shareId,
+                uk = s.uk,
+                fsIds = selected.toList(),
+                dest = staging,
+                bdstoken = s.bdstoken,
+                randsk = s.randsk,
+                surl = s.surl,
+            )
+            if (tr.errno != 0) {
+                val m = api.shareErrnoMessage(tr.errno, tr.showMsg)
+                withContext(Dispatchers.Main) {
+                    busy = false
+                    error = m
+                    toast("转存失败：$m")
+                }
+                return@launch
+            }
+
             var files = 0
             var failed = 0
 
-            suspend fun enqueueOne(f: ShareFile, localDir: File): Boolean {
-                val dl = api.shareDlink(
-                    shareId = s.shareId, fromUk = s.uk, fsId = f.fsId,
-                    sign = s.sign, timestamp = s.timestamp,
-                    bdstoken = "", bdclnd = s.bdclnd, sekey = s.sekey,
-                )
-                if (dl.dlink.isBlank()) return false
-                if (!localDir.exists()) localDir.mkdirs()
-                transfers.addDirectDownload(
-                    name = f.name,
-                    url = dl.dlink,
-                    size = f.size,
-                    localDir = localDir,
-                    thumb = f.thumbs?.url3.orEmpty(),
-                    cookies = cookies,
-                    queue = true,
-                )
-                files++
-                return true
-            }
-
-            suspend fun walk(path: String, localDir: File) {
+            suspend fun walk(remote: String, localDir: File) {
                 var page = 1
                 while (true) {
-                    val resp = api.shareList(
-                        shorturl = s.surl, dir = path, page = page, num = 100,
-                        bdclnd = s.bdclnd, uk = s.uk, shareId = s.shareId, sekey = s.sekey,
-                    )
-                    if (resp.errno != 0) { failed++; return }
-                    if (resp.sign.isNotBlank()) s.sign = resp.sign
-                    if (resp.timestamp > 0) s.timestamp = resp.timestamp
-                    for (f in resp.list) {
-                        val target = localDir
+                    val r = api.list(remote, page = page, num = 200)
+                    if (r.errno != 0) { failed++; return }
+                    for (f in r.list) {
                         if (f.isDirectory) {
                             walk(f.path, File(localDir, safeName(f.name)))
                         } else {
-                            if (!enqueueOne(f, target)) failed++
+                            if (!localDir.exists()) localDir.mkdirs()
+                            transfers.addDownload(
+                                name = f.name,
+                                remotePath = f.path,
+                                fsId = f.fsId,
+                                size = f.size,
+                                localDir = localDir,
+                                thumb = "",
+                                queue = true,
+                            )
+                            files++
                         }
                     }
-                    if (resp.list.size < 100) break
+                    if (r.list.size < 200) break
                     page++
-                    if (page > 1000) break
+                    if (page > 200) break
                 }
             }
 
-            for (item in picked) {
-                if (item.isDirectory) {
-                    walk(item.path.ifBlank { "/${item.name}" }, File(baseDir, safeName(item.name)))
-                } else {
-                    if (!enqueueOne(item, baseDir)) failed++
-                }
-            }
+            walk(staging, baseDir)
+
             withContext(Dispatchers.Main) {
                 busy = false
                 selected = emptySet()
-                Toast.makeText(
-                    ctx,
-                    if (failed > 0) "已加入 $files 个文件，$failed 个获取直链失败" else "已加入下载队列：$files 个文件",
-                    Toast.LENGTH_LONG,
-                ).show()
+                val msg = when {
+                    files == 0 -> "转存成功，但从网盘读取文件失败（${failed} 个目录异常）"
+                    failed > 0 -> "已加入 $files 个文件，$failed 个目录读取失败"
+                    else -> "已加入下载队列：$files 个文件（网盘暂存在 $staging）"
+                }
+                toast(msg)
+                if (files == 0) error = msg
             }
         }
     }
@@ -378,7 +406,7 @@ fun ShareLinkScreen(
                     Box(Modifier.weight(1f)) {
                         InputBox(
                             value = pwd,
-                            placeholder = "提取码（4 位）",
+                            placeholder = "提取码（无密码可留空）",
                             onValueChange = { pwd = it.filter { c -> c.isLetterOrDigit() }.take(4) },
                             singleLine = true,
                         )
@@ -390,10 +418,7 @@ fun ShareLinkScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.cardSecondary)
                             .clickable {
-                                val raw = runCatching {
-                                    val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
-                                    cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString()
-                                }.getOrNull().orEmpty()
+                                val raw = readClipboard()
                                 if (raw.isNotBlank() && fillFrom(raw)) toast("已从剪贴板识别") else toast("剪贴板里没有分享链接")
                             }
                             .padding(horizontal = 14.dp),
@@ -492,7 +517,17 @@ fun ShareLinkScreen(
                         },
                     )
                 }
-                item { Spacer(Modifier.height(100.dp)) }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+
+            // 错误提示放按钮上方，避免被全局底栏压住
+            if (error.isNotBlank()) {
+                Text(
+                    error,
+                    fontSize = 12.sp,
+                    color = colors.danger,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
             }
 
             Row(
@@ -500,7 +535,7 @@ fun ShareLinkScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     // 底部操作按钮要抬到全局底栏（LiquidGlassTabBar）之上，否则会被遮挡
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 96.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ActionButton(
@@ -516,15 +551,6 @@ fun ShareLinkScreen(
                     modifier = Modifier.weight(1f),
                 ) { doDownload() }
             }
-        }
-
-        if (error.isNotBlank()) {
-            Text(
-                error,
-                fontSize = 12.sp,
-                color = colors.danger,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            )
         }
     }
 

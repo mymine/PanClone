@@ -4,6 +4,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -133,12 +134,26 @@ data class ShareFile(
 data class ShareListResponse(
     @SerialName("errno") val errno: Int = -1,
     @SerialName("list") val list: List<ShareFile> = emptyList(),
-    @SerialName("shareid") val shareId: Long = 0,
-    @SerialName("uk") val uk: Long = 0,
+    // 根目录响应里分享 ID 的字段名是 share_id，子目录偶尔回 shareid，两种都接
+    @SerialName("shareid") val shareIdRaw: JsonElement? = null,
+    @SerialName("share_id") val shareIdSnake: JsonElement? = null,
+    @SerialName("uk") val ukRaw: JsonElement? = null,
     @SerialName("sign") val sign: String = "",
     @SerialName("timestamp") val timestamp: Long = 0,
+    @SerialName("title") val title: String = "",
     @SerialName("show_msg") val showMsg: String = "",
-)
+    @SerialName("errmsg") val errMsg: String = "",
+) {
+    val shareId: Long
+        get() = listOfNotNull(shareIdRaw, shareIdSnake)
+            .firstNotNullOfOrNull { it.jsonPrimitive.content.toLongOrNull() } ?: 0
+
+    val uk: Long
+        get() = ukRaw?.let { runCatching { it.jsonPrimitive.content.toLongOrNull() }.getOrNull() } ?: 0
+
+    val message: String
+        get() = showMsg.ifBlank { errMsg }
+}
 
 @Serializable
 enum class TransferState { PENDING, RUNNING, PAUSED, DONE, FAILED }

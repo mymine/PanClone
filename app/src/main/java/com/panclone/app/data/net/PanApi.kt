@@ -1044,192 +1044,239 @@ class PanApi(private val cookieProvider: () -> String) {
             }.getOrDefault(false)
         }
 
-    // ---------------- 外部分享链接（识别 → 列目录 → 转存 / 取直链） ----------------
+    // ---------------- 外部分享链接（网页版私有链路，参数对齐 BaiduPCS-Rust） ----------------
 
-    /** 带分享 Cookie（BDCLND）的请求构造器；bdclnd 为空时退回纯登录态。 */
-    private fun reqBuilderShare(url: String, bdclnd: String, referer: String = "$BASE/disk/home"): Request.Builder {
-        val cookie = if (bdclnd.isBlank()) auth() else "${auth()}; $bdclnd"
-        return Request.Builder()
+    /** 分享 Cookie：登录 Cookie + randsk（randsk 同时写进 BDCLND，列表/转存都要） */
+    private fun shareCookie(randsk: String): String {
+        val base = auth()
+        if (randsk.isBlank()) return base
+        val kept = base.split("; ").filter {
+            it.isNotBlank() && !it.startsWith("BDCLND=") && !it.startsWith("randsk=")
+        }
+        return (kept + "randsk=$randsk" + "BDCLND=$randsk").joinToString("; ")
+    }
+
+    private fun reqShare(url: String, randsk: String, referer: String): Request.Builder =
+        Request.Builder()
             .url(url)
-            .header("User-Agent", UA)
-            .header("Cookie", cookie)
+            .header("User-Agent", UA_WEB)
+            .header("Cookie", shareCookie(randsk))
             .header("Referer", referer)
             .header("Accept", "application/json, text/plain, */*")
-    }
 
-    data class ShareInit(val errno: Int, val bdclnd: String, val message: String)
+    data class SharePageInfo(val shareId: Long, val uk: Long, val bdstoken: String)
 
-    /** 提取码校验：POST /share/init，成功后返回 Set-Cookie 里的 BDCLND（后续请求都要带）。 */
-    suspend fun shareInit(surl: String, pwd: String): ShareInit = withContext(Dispatchers.IO) {
-        val u = "$BASE/share/init".toHttpUrl().newBuilder().apply {
-            addQueryParameter("surl", surl)
-            addQueryParameter("pwd", pwd)
-            addQueryParameter("vcode", "")
-            addQueryParameter("vcode_str", "")
-        }.build().toString()
-        runCatching {
-            client.newCall(reqBuilderShare(u, "").get().build()).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                val cookie = resp.headers.values("Set-Cookie")
-                    .firstOrNull { it.startsWith("BDCLND=") }
-                    ?.substringBefore(";")
-                    .orEmpty()
-                val errno = Regex("\"errno\":(-?[0-9]+)").find(body)?.groupValues?.get(1)?.toIntOrNull() ?: -1
-                ShareInit(errno, cookie, shareErrnoMessage(errno))
-            }
-        }.getOrElse { ShareInit(-1, "", "网络错误：${it.message ?: "请求失败"}") }
-    }
-
-    /** 分享页信息：从 /s/1<surl> 页面里抓 shareid / uk（新版 /share/list 必须带这两个参数）。 */
-    suspend fun sharePageInfo(surl: String, bdclnd: String): Pair<Long, Long> = withContext(Dispatchers.IO) {
-        val u = "$BASE/s/1$surl"
+    /** 访问 /s/1<surl> 页面，从内嵌 JS 里抓 shareid / share_uk / bdstoken（提取码校验必须用）。 */
+    suspend fun sharePageInfo(surl: String): SharePageInfo = withContext(Dispatchers.IO) {
         val html = runCatching {
-            client.newCall(reqBuilderShare(u, bdclnd).get().build())
+            client.newCall(reqShare("$BASE/s/1$surl", "", "$BASE/disk/home").get().build())
                 .execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
-        val shareId = Regex("\"shareid\"\\s*:\\s*\"?(\\d{5,})").find(html)?.groupValues?.get(1)?.toLongOrNull()
-            ?: Regex("shareid\\s*[=:]\\s*(\\d{5,})").find(html)?.groupValues?.get(1)?.toLongOrNull()
+        val shareId = Regex("\"shareid\"\\s*:\\s*\"?(\\d{5,})")
+            .find(html)?.groupValues?.get(1)?.toLongOrNull() ?: 0
+        val uk = Regex("\"share_uk\"\\s*:\\s*\"?(\\d{5,})")
+            .find(html)?.groupValues?.get(1)?.toLongOrNull()
+            ?: Regex("\"uk\"\\s*:\\s*\"?(\\d{5,})").find(html)?.groupValues?.get(1)?.toLongOrNull()
             ?: 0
-        val uk = Regex("\"uk\"\\s*:\\s*\"?(\\d{5,})").find(html)?.groupValues?.get(1)?.toLongOrNull()
-            ?: Regex("[?&]uk=(\\d{5,})").find(html)?.groupValues?.get(1)?.toLongOrNull()
-            ?: 0
-        shareId to uk
+        val token = Regex("\"bdstoken\"\\s*:\\s*\"(\\w+)\"").find(html)?.groupValues?.get(1).orEmpty()
+        android.util.Log.i("PanApi", "share page surl=$surl shareid=$shareId uk=$uk htmlLen=${html.length}")
+        SharePageInfo(shareId, uk, token)
     }
 
-    /** 分享目录列表：GET /share/list。新版接口必须带 uk + shareid（root 仅首层带）。 */
-    suspend fun shareList(
-        shorturl: String,
-        dir: String = "/",
-        page: Int = 1,
-        num: Int = 100,
-        bdclnd: String = "",
-        uk: Long = 0,
-        shareId: Long = 0,
-        sekey: String = "",
-    ): ShareListResponse = withContext(Dispatchers.IO) {
-        val u = "$BASE/share/list".toHttpUrl().newBuilder().apply {
-            addQueryParameter("shorturl", shorturl)
-            if (uk > 0) addQueryParameter("uk", uk.toString())
-            if (shareId > 0) addQueryParameter("shareid", shareId.toString())
-            if (sekey.isNotBlank()) addQueryParameter("sekey", sekey)
-            addQueryParameter("dir", dir)
-            addQueryParameter("page", page.toString())
-            addQueryParameter("num", num.toString())
-            addQueryParameter("order", "other")
-            addQueryParameter("desc", "1")
-            addQueryParameter("showempty", "0")
-            if (page == 1 && dir == "/") addQueryParameter("root", "1")
-            addQueryParameter("web", "1")
-            addQueryParameter("clienttype", "0")
-            addQueryParameter("channel", "chunlei")
-            addQueryParameter("app_id", APP_ID)
+    data class ShareVerify(val errno: Int, val randsk: String, val message: String)
+
+    /** 提取码校验：POST /share/verify?shareid&uk&t&clienttype=1，成功返回 randsk。 */
+    suspend fun shareVerify(
+        shareId: Long,
+        uk: Long,
+        pwd: String,
+        bdstoken: String,
+        surl: String,
+    ): ShareVerify = withContext(Dispatchers.IO) {
+        val u = "$BASE/share/verify".toHttpUrl().newBuilder().apply {
+            addQueryParameter("shareid", shareId.toString())
+            addQueryParameter("uk", uk.toString())
+            addQueryParameter("t", System.currentTimeMillis().toString())
+            addQueryParameter("clienttype", "1")
         }.build().toString()
+        val form = FormBody.Builder()
+            .add("pwd", pwd)
+            .add("vcode", "")
+            .add("vcode_str", "")
+            .add("bdstoken", bdstoken)
+            .build()
         val text = runCatching {
-            client.newCall(reqBuilderShare(u, bdclnd, "$BASE/s/1$shorturl").get().build())
+            client.newCall(reqShare(u, "", "$BASE/s/1$surl").post(form).build())
                 .execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
-        parse<ShareListResponse>(text) ?: ShareListResponse(
-            errno = -1,
-            showMsg = when {
-                text.isBlank() -> "网络请求失败"
-                !text.trimStart().startsWith("{") -> "接口返回了网页内容，可能被风控拦截，请稍后再试"
-                else -> "响应解析失败"
-            },
+        android.util.Log.i("PanApi", "share/verify shareid=$shareId raw=" + text.take(200))
+        val errno = Regex("\"errno\"\\s*:\\s*(-?\\d+)").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+        val randsk = Regex("\"randsk\"\\s*:\\s*\"(\\S*?)\"").find(text)?.groupValues?.get(1).orEmpty()
+        ShareVerify(
+            errno = errno,
+            randsk = randsk,
+            message = if (errno == 0 && randsk.isNotBlank()) "" else shareErrnoMessage(errno, text.take(120)),
         )
     }
 
-    /** 转存到自己的网盘：POST /share/transfer，fsidlist 为 JSON 数组字符串。 */
+    private suspend fun execShareList(u: String, randsk: String, surl: String): ShareListResponse =
+        withContext(Dispatchers.IO) {
+            val text = runCatching {
+                client.newCall(reqShare(u, randsk, "$BASE/s/1$surl").get().build())
+                    .execute().use { it.body?.string().orEmpty() }
+            }.getOrDefault("")
+            android.util.Log.i("PanApi", "share/list raw=" + text.take(280))
+            parse<ShareListResponse>(text) ?: ShareListResponse(
+                errno = -1,
+                showMsg = when {
+                    text.isBlank() -> "网络请求失败"
+                    !text.trimStart().startsWith("{") ->
+                        "接口返回了网页内容，可能被风控拦截，请稍后再试"
+                    else -> "响应解析失败"
+                },
+            )
+        }
+
+    /** 分享根目录：shorturl + root=1（不传 dir），响应里带 uk / share_id / title。 */
+    suspend fun shareListRoot(
+        surl: String,
+        page: Int = 1,
+        num: Int = 100,
+        bdstoken: String = "",
+        randsk: String = "",
+    ): ShareListResponse {
+        val u = "$BASE/share/list".toHttpUrl().newBuilder().apply {
+            addQueryParameter("shorturl", surl)
+            addQueryParameter("root", "1")
+            addQueryParameter("order", "time")
+            addQueryParameter("desc", "1")
+            addQueryParameter("showempty", "0")
+            addQueryParameter("view_mode", "1")
+            addQueryParameter("web", "1")
+            addQueryParameter("page", page.toString())
+            addQueryParameter("num", num.toString())
+            addQueryParameter("channel", "chunlei")
+            addQueryParameter("app_id", APP_ID)
+            addQueryParameter("bdstoken", bdstoken)
+            addQueryParameter("clienttype", "0")
+        }.build().toString()
+        return execShareList(u, randsk, surl)
+    }
+
+    /** 分享子目录：uk + shareid + dir（不传 shorturl / root）。 */
+    suspend fun shareListDir(
+        uk: Long,
+        shareId: Long,
+        dir: String,
+        page: Int = 1,
+        num: Int = 100,
+        bdstoken: String = "",
+        randsk: String = "",
+        surl: String,
+    ): ShareListResponse {
+        val u = "$BASE/share/list".toHttpUrl().newBuilder().apply {
+            addQueryParameter("uk", uk.toString())
+            addQueryParameter("shareid", shareId.toString())
+            addQueryParameter("order", "name")
+            addQueryParameter("desc", "0")
+            addQueryParameter("showempty", "0")
+            addQueryParameter("view_mode", "1")
+            addQueryParameter("web", "1")
+            addQueryParameter("page", page.toString())
+            addQueryParameter("num", num.toString())
+            addQueryParameter("dir", dir)
+            addQueryParameter("channel", "chunlei")
+            addQueryParameter("app_id", APP_ID)
+            addQueryParameter("bdstoken", bdstoken)
+            addQueryParameter("clienttype", "0")
+        }.build().toString()
+        return execShareList(u, randsk, surl)
+    }
+
+    /** 转存到自己的网盘：POST /share/transfer；异步任务（task_id 非 0）会轮询 /share/taskquery。 */
     suspend fun shareTransfer(
         shareId: Long,
-        fromUk: Long,
+        uk: Long,
         fsIds: List<Long>,
         dest: String,
         bdstoken: String,
-        bdclnd: String,
-        sekey: String = "",
+        randsk: String,
+        surl: String,
     ): SimpleResponse = withContext(Dispatchers.IO) {
         val u = "$BASE/share/transfer".toHttpUrl().newBuilder().apply {
             addQueryParameter("shareid", shareId.toString())
-            addQueryParameter("from", fromUk.toString())
+            addQueryParameter("from", uk.toString())
             addQueryParameter("bdstoken", bdstoken)
-            if (sekey.isNotBlank()) addQueryParameter("sekey", sekey)
-            addQueryParameter("ondup", "newcopy")
-            addQueryParameter("async", "1")
-            addQueryParameter("channel", "chunlei")
-            addQueryParameter("web", "1")
-            addQueryParameter("clienttype", "0")
             addQueryParameter("app_id", APP_ID)
+            addQueryParameter("channel", "chunlei")
+            addQueryParameter("clienttype", "0")
+            addQueryParameter("web", "1")
         }.build().toString()
         val form = FormBody.Builder()
             .add("fsidlist", fsIds.joinToString(",", "[", "]"))
             .add("path", dest)
             .build()
         val text = runCatching {
-            client.newCall(reqBuilderShare(u, bdclnd).post(form).build())
+            client.newCall(reqShare(u, randsk, "$BASE/s/1$surl").post(form).build())
                 .execute().use { it.body?.string().orEmpty() }
         }.getOrDefault("")
-        parse<SimpleResponse>(text)
+        android.util.Log.i("PanApi", "share/transfer dest=$dest raw=" + text.take(400))
+        val resp = parse<SimpleResponse>(text)
             ?: SimpleResponse(errno = -1, showMsg = if (text.isBlank()) "网络请求失败" else "响应解析失败")
-    }
-
-    data class ShareDlink(val errno: Int, val dlink: String, val message: String)
-
-    /** 分享文件取直链：POST /api/sharedownload（sign/timestamp 来自 shareList）。 */
-    suspend fun shareDlink(
-        shareId: Long,
-        fromUk: Long,
-        fsId: Long,
-        sign: String,
-        timestamp: Long,
-        bdstoken: String,
-        bdclnd: String,
-        sekey: String = "",
-    ): ShareDlink = withContext(Dispatchers.IO) {
-        val u = "$BASE/api/sharedownload".toHttpUrl().newBuilder().apply {
-            // sign 是服务端给的已编码串，再编码一次会导致签名不匹配
-            addEncodedQueryParameter("sign", sign)
-            addQueryParameter("timestamp", timestamp.toString())
-            addQueryParameter("bdstoken", bdstoken)
-            if (sekey.isNotBlank()) addQueryParameter("sekey", sekey)
-            addQueryParameter("channel", "chunlei")
-            addQueryParameter("web", "1")
-            addQueryParameter("clienttype", "0")
-            addQueryParameter("app_id", APP_ID)
-        }.build().toString()
-        val form = FormBody.Builder()
-            .add("encrypt", "0")
-            .add("product", "share")
-            .add("type", "dlink")
-            .add("uk", fromUk.toString())
-            .add("primaryid", shareId.toString())
-            .add("fid_list", "[$fsId]")
-            .build()
-        val text = runCatching {
-            client.newCall(reqBuilderShare(u, bdclnd).post(form).build())
-                .execute().use { it.body?.string().orEmpty() }
-        }.getOrDefault("")
-        val errno = runCatching {
-            json.parseToJsonElement(text).jsonObject["errno"]?.jsonPrimitive?.content?.toIntOrNull()
-        }.getOrNull() ?: -1
-        val dlink = runCatching {
-            val arr = json.parseToJsonElement(text).jsonObject["list"]?.jsonArray
-            val first = arr?.firstOrNull()?.jsonObject
-            val dl = first?.get("dlink")?.jsonArray?.firstOrNull()?.jsonObject
-            dl?.get("dlink")?.jsonPrimitive?.content.orEmpty()
-        }.getOrDefault("")
-        ShareDlink(errno, dlink, if (dlink.isBlank()) shareErrnoMessage(errno, text) else "")
+        if (resp.errno != 0) {
+            return@withContext SimpleResponse(
+                errno = resp.errno,
+                showMsg = shareErrnoMessage(resp.errno, resp.showMsg),
+            )
+        }
+        val taskId = Regex("\"task_id\"\\s*:\\s*\"?(\\d+)")
+            .find(text)?.groupValues?.get(1).orEmpty()
+        if (taskId.isNotBlank() && taskId != "0") {
+            repeat(20) {
+                kotlinx.coroutines.delay(800)
+                val tq = runCatching {
+                    val q = "$BASE/share/taskquery".toHttpUrl().newBuilder().apply {
+                        addQueryParameter("taskid", taskId)
+                        addQueryParameter("shareid", shareId.toString())
+                        addQueryParameter("from", uk.toString())
+                        addQueryParameter("bdstoken", bdstoken)
+                        addQueryParameter("app_id", APP_ID)
+                        addQueryParameter("channel", "chunlei")
+                        addQueryParameter("clienttype", "0")
+                        addQueryParameter("web", "1")
+                    }.build().toString()
+                    client.newCall(reqShare(q, randsk, "$BASE/s/1$surl").get().build())
+                        .execute().use { it.body?.string().orEmpty() }
+                }.getOrDefault("")
+                val st = Regex("\"status\"\\s*:\\s*\"([^\"]+)\"")
+                    .find(tq)?.groupValues?.get(1).orEmpty()
+                val te = Regex("\"task_errno\"\\s*:\\s*(-?\\d+)")
+                    .find(tq)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                if (te != 0) return@withContext SimpleResponse(errno = te, showMsg = "转存任务失败（$te）")
+                if (st != "running") return@withContext SimpleResponse(errno = 0, showMsg = "")
+            }
+        }
+        SimpleResponse(errno = 0, showMsg = "")
     }
 
     /** 分享接口的错误码文案（与普通接口不完全重合）。 */
     fun shareErrnoMessage(errno: Int, fallback: String = ""): String = when (errno) {
         0 -> ""
+        -1 -> fallback.ifBlank { "服务端异常，请稍后再试" }
         -3 -> "分享内容不存在或已取消"
-        -9 -> "提取码错误"
+        -7 -> "该分享已删除或已取消"
+        -9 -> "分享链接失效或提取码错误"
+        -12 -> "提取码错误"
+        -19 -> "需要输入验证码"
         -62 -> "访问过于频繁，请稍后再试"
+        4 -> "目标目录已有同名文件"
+        12 -> "部分文件转存失败，可能是目标目录有同名项，换个目录再试"
         105 -> "分享链接已失效"
         111 -> "登录已失效，请重新登录"
         112 -> "提取码错误"
         130 -> "提取码错误次数过多，请稍后再试"
+        132 -> "账号存在安全风险，请先完成安全验证"
+        8001 -> "已触发安全验证，请稍后再试"
         else -> fallback.ifBlank { "操作失败（$errno）" }
     }
 
