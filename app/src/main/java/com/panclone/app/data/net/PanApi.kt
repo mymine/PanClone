@@ -669,20 +669,23 @@ class PanApi(private val cookieProvider: () -> String) {
     }
 
     /** 发送短信验证码到绑定手机（type=mobile）。authtoken 优先用 getapi 返回的 verifytoken。 */
-    suspend fun verifySendSms(token: String, authAction: String = "recyclebin"): VerifyActionResponse {
-        val text = passportGet(
-            "$PASSPORT/v2/sapi/authwidgetverify",
-            mapOf(
-                "action" to "send",
-                "type" to "mobile",
-                "authtoken" to token,
-                "jsonp" to "1",
-                "apiver" to "v3",
-                "tpl" to "netdisk",
-                "subpro" to "netdisk_web",
-                "authAction" to authAction,
-            ),
+    suspend fun verifySendSms(
+        token: String,
+        authAction: String = "recyclebin",
+        verifyToken: String = "",
+    ): VerifyActionResponse {
+        val params = mutableMapOf(
+            "action" to "send",
+            "type" to "mobile",
+            "authtoken" to token,
+            "jsonp" to "1",
+            "apiver" to "v3",
+            "tpl" to "netdisk",
+            "subpro" to "netdisk_web",
+            "authAction" to authAction,
         )
+        if (verifyToken.isNotBlank()) params["verifytoken"] = verifyToken
+        val text = passportGet("$PASSPORT/v2/sapi/authwidgetverify", params)
         return parse<VerifyActionResponse>(cleanJsonp(text))
             ?: VerifyActionResponse(errno = -1, msg = "发送验证码失败")
     }
@@ -699,13 +702,15 @@ class PanApi(private val cookieProvider: () -> String) {
 
     /**
      * 提交短信验证码（vcode 需 RSA 加密）。errno=110000 成功。
-     * authAction 留空时按网页 _submit_vcode 的参数形态提交（不带 authAction，带了容易 62004）。
+     * 注意：authtoken 必须是 getapi 里那个原始 token；
+     * 把 getapi 返回的 verifytoken 当 authtoken 用过会拿到 62004。
+     * verifytoken 只作为独立参数附加（部分账号的校验会话靠它绑定）。
      */
     suspend fun verifyCheckSms(
         token: String,
         encryptedVcode: String,
         rsakey: String,
-        authAction: String = "",
+        verifyToken: String = "",
     ): VerifyActionResponse {
         val params = mutableMapOf(
             "action" to "check",
@@ -718,7 +723,7 @@ class PanApi(private val cookieProvider: () -> String) {
             "tpl" to "netdisk",
             "subpro" to "netdisk_web",
         )
-        if (authAction.isNotBlank()) params["authAction"] = authAction
+        if (verifyToken.isNotBlank()) params["verifytoken"] = verifyToken
         val text = passportGet("$PASSPORT/v2/sapi/authwidgetverify", params)
         return parse<VerifyActionResponse>(cleanJsonp(text))
             ?: VerifyActionResponse(errno = -1, msg = "验证失败")

@@ -94,11 +94,12 @@ fun VerifyDialog(
             busy = false; return
         }
         authAction = apiResp.ppAuthName.ifBlank { "recyclebin" }
-        // getapi 签发的 verifytoken 才是本轮会话票据；没有才退回 template 的 token
+        // authtoken 继续用 template token（拿 verifytoken 顶替会 62004）；
+        // verifytoken 只作为独立参数附加，用于绑定本轮校验会话
         verifyToken = apiResp.verifytoken
         phone = apiResp.data?.mobile ?: apiResp.data?.originalMobile ?: ""
         step = "正在发送短信验证码…"
-        val sendResp = api.verifySendSms(verifyToken.ifBlank { vars.token }, authAction)
+        val sendResp = api.verifySendSms(vars.token, authAction, verifyToken)
         if (!sendResp.isSuccess) {
             error = "验证码发送失败 errno=${sendResp.errno} ${sendResp.msg}".trim()
             busy = false; return
@@ -137,22 +138,19 @@ fun VerifyDialog(
                 busy = false; return@launch
             }
 
-            // 依次尝试，直到服务端接受：票据优先用 verifytoken；rsakey 两种语义各试一次
-            val authTokens = listOf(verifyToken, tokenState.value).filter { it.isNotBlank() }.distinct()
-            val rsaKeys = listOf(pk.key, pk.pubkey).distinct()
+            // 最多试 3 次：verifytoken 参数 / 不带 verifytoken / rsakey 换成公钥本体。
+            // 不再把 verifytoken 当 authtoken，也不再给 check 传 authAction（这两条都会 62004）。
+            val attempts = mutableListOf<Pair<String, String>>()
+            if (verifyToken.isNotBlank()) attempts += verifyToken to pk.key
+            attempts += "" to pk.key
+            attempts += "" to pk.pubkey
             var last = com.panclone.app.data.model.VerifyActionResponse(errno = -1, msg = "验证失败")
             var ok = false
-            for (tk in authTokens) {
-                for (rk in rsaKeys) {
-                    last = api.verifyCheckSms(tk, encrypted, rk)
-                    if (last.isSuccess) { ok = true; break }
-                }
-                if (ok) break
-            }
-            if (!ok) {
-                // 最后一次尝试带上 authAction（部分账号需要把校验绑定到 recyclebin 场景）
-                last = api.verifyCheckSms(authTokens.firstOrNull().orEmpty(), encrypted, pk.key, authAction)
-                ok = last.isSuccess
+            for ((vt, rk) in attempts) {
+                last = api.verifyCheckSms(tokenState.value, encrypted, rk, vt)
+                if (last.isSuccess) { ok = true; break }
+                // 62004 是参数形态问题，继续换组合无意义，直接停
+                if (last.errno == 62004) break
             }
             if (!ok) {
                 error = "验证失败 errno=${last.errno} ${last.msg}".trim()
