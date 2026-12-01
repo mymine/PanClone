@@ -671,7 +671,7 @@ class PanApi(private val cookieProvider: () -> String) {
     /** 发送短信验证码到绑定手机（type=mobile）。authtoken 优先用 getapi 返回的 verifytoken。 */
     suspend fun verifySendSms(
         token: String,
-        authAction: String = "recyclebin",
+        authAction: String = "",
         verifyToken: String = "",
     ): VerifyActionResponse {
         val params = mutableMapOf(
@@ -682,8 +682,8 @@ class PanApi(private val cookieProvider: () -> String) {
             "apiver" to "v3",
             "tpl" to "netdisk",
             "subpro" to "netdisk_web",
-            "authAction" to authAction,
         )
+        if (authAction.isNotBlank()) params["authAction"] = authAction
         if (verifyToken.isNotBlank()) params["verifytoken"] = verifyToken
         val text = passportGet("$PASSPORT/v2/sapi/authwidgetverify", params)
         return parse<VerifyActionResponse>(cleanJsonp(text))
@@ -701,27 +701,25 @@ class PanApi(private val cookieProvider: () -> String) {
     }
 
     /**
-     * 提交短信验证码（vcode 需 RSA 加密）。errno=110000 成功。
-     * 注意：authtoken 必须是 getapi 里那个原始 token；
-     * 把 getapi 返回的 verifytoken 当 authtoken 用过会拿到 62004。
-     * verifytoken 只作为独立参数附加（部分账号的校验会话靠它绑定）。
+     * 提交短信验证码。errno=110000 成功。
+     *
+     * 按网页真实抓包：vcode 是**明文六位数字**，rsakey / authAction / verifychannel 均为空，
+     * 不做 RSA 加密。之前用 RSA 加密提交，服务端解不出明文，就会回“验证码错误”。
      */
     suspend fun verifyCheckSms(
         token: String,
-        encryptedVcode: String,
-        rsakey: String,
+        vcode: String,
         verifyToken: String = "",
     ): VerifyActionResponse {
         val params = mutableMapOf(
             "action" to "check",
             "type" to "mobile",
             "authtoken" to token,
-            "vcode" to encryptedVcode,
-            "rsakey" to rsakey,
+            "vcode" to vcode,
             "jsonp" to "1",
             "apiver" to "v3",
-            "tpl" to "netdisk",
-            "subpro" to "netdisk_web",
+            "rsakey" to "",
+            "authAction" to "",
         )
         if (verifyToken.isNotBlank()) params["verifytoken"] = verifyToken
         val text = passportGet("$PASSPORT/v2/sapi/authwidgetverify", params)

@@ -22,8 +22,8 @@ android {
         applicationId = "com.panclone.app"
         minSdk = 31
         targetSdk = 37
-        versionCode = 18
-        versionName = "1.6.5"
+        versionCode = 19
+        versionName = "1.6.6"
         vectorDrawables { useSupportLibrary = true }
     }
 

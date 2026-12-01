@@ -51,8 +51,7 @@ import kotlinx.coroutines.launch
  * 1) gettemplatevariable 取 token
  * 2) passport /v2/sapi/authwidgetverify?action=getapi 查可用方式
  * 3) action=send 发送短信验证码
- * 4) /v2/getpublickey 取 RSA 公钥
- * 5) action=check 提交 RSA 加密后的验证码
+ * 5) action=check 提交明文验证码（抓包确认：不做 RSA 加密）
  * 6) /api/report/user?action=sapi_auth 写入会话
  * 7) onSuccess() 回调重试原操作
  */
@@ -127,30 +126,12 @@ fun VerifyDialog(
             busy = true
             error = ""
             step = "正在校验…"
-            val pk = api.verifyPublicKey()
-            if (pk.pubkey.isBlank() || pk.key.isBlank()) {
-                error = "获取加密密钥失败（pubkey/key 为空）"
-                busy = false; return@launch
-            }
-            val encrypted = api.rsaEncrypt(code, pk.pubkey)
-            if (encrypted.isBlank()) {
-                error = "验证码加密失败（公钥格式异常）"
-                busy = false; return@launch
-            }
-
-            // 最多试 3 次：verifytoken 参数 / 不带 verifytoken / rsakey 换成公钥本体。
-            // 不再把 verifytoken 当 authtoken，也不再给 check 传 authAction（这两条都会 62004）。
-            val attempts = mutableListOf<Pair<String, String>>()
-            if (verifyToken.isNotBlank()) attempts += verifyToken to pk.key
-            attempts += "" to pk.key
-            attempts += "" to pk.pubkey
-            var last = com.panclone.app.data.model.VerifyActionResponse(errno = -1, msg = "验证失败")
-            var ok = false
-            for ((vt, rk) in attempts) {
-                last = api.verifyCheckSms(tokenState.value, encrypted, rk, vt)
-                if (last.isSuccess) { ok = true; break }
-                // 62004 是参数形态问题，继续换组合无意义，直接停
-                if (last.errno == 62004) break
+            // 网页真实抓包：vcode 明文提交，rsakey / authAction 为空，不做 RSA 加密
+            var last = api.verifyCheckSms(tokenState.value, code)
+            var ok = last.isSuccess
+            if (!ok && verifyToken.isNotBlank()) {
+                last = api.verifyCheckSms(tokenState.value, code, verifyToken)
+                ok = last.isSuccess
             }
             if (!ok) {
                 error = "验证失败 errno=${last.errno} ${last.msg}".trim()
