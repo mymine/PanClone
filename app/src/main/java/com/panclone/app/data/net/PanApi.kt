@@ -1284,6 +1284,7 @@ class PanApi(private val cookieProvider: () -> String) {
     fun shareErrnoMessage(errno: Int, fallback: String = ""): String = when (errno) {
         0 -> ""
         -1 -> fallback.ifBlank { "服务端异常，请稍后再试" }
+        2 -> "分享目录请求被拒（errno=2），请重新粘贴分享链接"
         -3 -> "分享内容不存在或已取消"
         -7 -> "该分享已删除或已取消"
         -9 -> "分享链接失效或提取码错误"

@@ -35,7 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -108,8 +108,9 @@ fun ShareLinkScreen(
     var selected by remember { mutableStateOf(emptySet<Long>()) }
     var showDirPicker by remember { mutableStateOf(false) }
     var loadingList by remember { mutableStateOf(false) }
-    // 访问过的目录缓存：返回上一级时直接命中，不再打一次 root 接口（该接口偶发 errno=2「连接错误」）
-    val dirCache = remember { mutableStateMapOf<String, List<ShareFile>>() }
+    // 目录浏览历史（路径 + 该层列表）。返回上一级只做本地回退，绝不再请求接口，
+    // 避免 share/list 偶发 errno=2「啊哦，链接出错了」把返回操作卡住。
+    val dirHistory = remember { mutableStateListOf<Pair<String, List<ShareFile>>>() }
 
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
 
@@ -131,13 +132,17 @@ fun ShareLinkScreen(
         if (raw.isNotBlank()) fillFrom(raw)
     }
 
+    /** 本地回退一层；历史为空返回 false，交给调用方决定是否重新请求。 */
+    fun popDir(): Boolean {
+        if (dirHistory.isEmpty()) return false
+        val (path, list) = dirHistory.removeAt(dirHistory.lastIndex)
+        dir = path
+        items = list
+        selected = emptySet()
+        return true
+    }
+
     suspend fun loadDir(path: String, s: ShareSession): String {
-        dirCache[path]?.let { cached ->
-            items = cached
-            dir = path
-            selected = emptySet()
-            return ""
-        }
         var page = 1
         val acc = mutableListOf<ShareFile>()
         while (true) {
@@ -166,7 +171,6 @@ fun ShareLinkScreen(
         val sorted = acc.sortedWith(
             compareByDescending<ShareFile> { it.isDirectory }.thenBy { it.name.lowercase() },
         )
-        dirCache[path] = sorted
         items = sorted
         dir = path
         selected = emptySet()
@@ -182,7 +186,7 @@ fun ShareLinkScreen(
         val finalPwd = parsed.pwd.ifBlank { pwd.trim() }
         error = ""
         busy = true
-        dirCache.clear()
+        dirHistory.clear()
         scope.launch {
             val pageInfo = api.sharePageInfo(parsed.surl)
             var token = pageInfo.bdstoken
@@ -354,12 +358,14 @@ fun ShareLinkScreen(
     BackHandler(enabled = true) {
         when {
             phase == Phase.BROWSE && s != null && dir != "/" -> {
-                val parent = dir.substringBeforeLast('/').ifEmpty { "/" }
-                scope.launch {
-                    loadingList = true
-                    val msg = loadDir(parent, s)
-                    loadingList = false
-                    if (msg.isNotBlank()) toast(msg)
+                if (!popDir()) {
+                    val parent = dir.substringBeforeLast('/').ifEmpty { "/" }
+                    scope.launch {
+                        loadingList = true
+                        val msg = loadDir(parent, s)
+                        loadingList = false
+                        if (msg.isNotBlank()) toast(msg)
+                    }
                 }
             }
             else -> onClose()
@@ -497,12 +503,14 @@ fun ShareLinkScreen(
                     item(key = "up") {
                         Row(
                             Modifier.fillMaxWidth().clickable {
-                                val parent = dir.substringBeforeLast('/').ifEmpty { "/" }
-                                scope.launch {
-                                    loadingList = true
-                                    val msg = loadDir(parent, s!!)
-                                    loadingList = false
-                                    if (msg.isNotBlank()) toast(msg)
+                                if (!popDir()) {
+                                    val parent = dir.substringBeforeLast('/').ifEmpty { "/" }
+                                    scope.launch {
+                                        loadingList = true
+                                        val msg = loadDir(parent, s ?: return@launch)
+                                        loadingList = false
+                                        if (msg.isNotBlank()) toast(msg)
+                                    }
                                 }
                             }.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -522,7 +530,9 @@ fun ShareLinkScreen(
                             if (item.isDirectory) {
                                 scope.launch {
                                     loadingList = true
-                                    val msg = loadDir(item.path.ifBlank { "/${item.name}" }, s!!)
+                                    val here = dir to items
+                                    val msg = loadDir(item.path.ifBlank { "/${item.name}" }, s ?: return@launch)
+                                    if (msg.isBlank()) dirHistory.add(here)
                                     loadingList = false
                                     if (msg.isNotBlank()) toast(msg)
                                 }
