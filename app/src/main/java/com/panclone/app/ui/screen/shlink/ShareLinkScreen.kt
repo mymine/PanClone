@@ -3,6 +3,7 @@ package com.panclone.app.ui.screen.shlink
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +108,8 @@ fun ShareLinkScreen(
     var selected by remember { mutableStateOf(emptySet<Long>()) }
     var showDirPicker by remember { mutableStateOf(false) }
     var loadingList by remember { mutableStateOf(false) }
+    // 访问过的目录缓存：返回上一级时直接命中，不再打一次 root 接口（该接口偶发 errno=2「连接错误」）
+    val dirCache = remember { mutableStateMapOf<String, List<ShareFile>>() }
 
     fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
 
@@ -128,6 +132,12 @@ fun ShareLinkScreen(
     }
 
     suspend fun loadDir(path: String, s: ShareSession): String {
+        dirCache[path]?.let { cached ->
+            items = cached
+            dir = path
+            selected = emptySet()
+            return ""
+        }
         var page = 1
         val acc = mutableListOf<ShareFile>()
         while (true) {
@@ -153,7 +163,11 @@ fun ShareLinkScreen(
             page++
             if (page > 200) break
         }
-        items = acc.sortedWith(compareByDescending<ShareFile> { it.isDirectory }.thenBy { it.name.lowercase() })
+        val sorted = acc.sortedWith(
+            compareByDescending<ShareFile> { it.isDirectory }.thenBy { it.name.lowercase() },
+        )
+        dirCache[path] = sorted
+        items = sorted
         dir = path
         selected = emptySet()
         return ""
@@ -168,6 +182,7 @@ fun ShareLinkScreen(
         val finalPwd = parsed.pwd.ifBlank { pwd.trim() }
         error = ""
         busy = true
+        dirCache.clear()
         scope.launch {
             val pageInfo = api.sharePageInfo(parsed.surl)
             var token = pageInfo.bdstoken
@@ -633,7 +648,8 @@ private fun ShareRow(
                 Modifier
                     .size(22.dp)
                     .clip(CircleShape)
-                    .background(Color.Transparent),
+                    .background(colors.cardSecondary)
+                    .border(1.dp, colors.textTertiary.copy(alpha = 0.55f), CircleShape),
             )
         }
         Spacer(Modifier.width(10.dp))

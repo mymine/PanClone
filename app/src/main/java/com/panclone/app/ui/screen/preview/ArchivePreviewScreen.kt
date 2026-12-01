@@ -121,6 +121,8 @@ fun ArchivePreviewScreen(file: PanFile, onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
+    var destRoot by remember { mutableStateOf(App.instance.session.downloadDir) }
+    var showDirPicker by remember { mutableStateOf(false) }
     var extracting by remember { mutableStateOf(false) }
     var progressText by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf(0f) }
@@ -171,12 +173,12 @@ fun ArchivePreviewScreen(file: PanFile, onBack: () -> Unit) {
             }
             return
         }
-        val base = File(
+        val rootDir = destRoot.ifBlank {
             App.instance.session.downloadDir.ifBlank {
                 File(ctx.getExternalFilesDir(null), "downloads").absolutePath
-            },
-            file.name.substringBeforeLast('.').ifBlank { "压缩包解压" },
-        )
+            }
+        }
+        val base = File(rootDir, file.name.substringBeforeLast('.').ifBlank { "压缩包解压" })
         extracting = true
         progress = 0f
         var ok = 0
@@ -380,6 +382,24 @@ fun ArchivePreviewScreen(file: PanFile, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(8.dp))
                 }
+                Text(
+                    "解压到：" + File(
+                        destRoot.ifBlank {
+                            App.instance.session.downloadDir.ifBlank {
+                                File(ctx.getExternalFilesDir(null), "downloads").absolutePath
+                            }
+                        },
+                        file.name.substringBeforeLast('.').ifBlank { "压缩包解压" },
+                    ).absolutePath + "　更改",
+                    fontSize = 11.sp,
+                    color = colors.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showDirPicker = true }
+                        .padding(bottom = 6.dp),
+                )
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -400,5 +420,17 @@ fun ArchivePreviewScreen(file: PanFile, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showDirPicker) {
+        com.panclone.app.ui.components.LocalDirPickerDialog(
+            title = "解压到哪个目录",
+            initialDir = destRoot.ifBlank { App.instance.session.downloadDir },
+            onDismiss = { showDirPicker = false },
+            onPick = { picked ->
+                destRoot = picked
+                showDirPicker = false
+            },
+        )
     }
 }
